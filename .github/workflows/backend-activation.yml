@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-master-0213]
+    branches: [feature/backend-recovery-guide]
 permissions:
   contents: read
 concurrency:
@@ -16,6 +16,10 @@ jobs:
       - name: Syntax and host guard
         run: |
           php -l backend/index.php
+          php -l backend/recovery-guide.php
+          HTTP_HOST=staging.fotovoltaicopro.it HTTPS=on php backend/recovery-guide.php > /tmp/fvp-guide.html
+          grep -q 'master-recovery.token' /tmp/fvp-guide.html
+          grep -q '</html>' /tmp/fvp-guide.html
           php tests/recovery-key.php
           php -l backend/dashboard-view.php
           test -z "$(php backend/dashboard-view.php)"
@@ -60,7 +64,7 @@ jobs:
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
-          for file in totp-qr-v1.js dashboard-v020.css dashboard-v020.js dashboard-view.php index.php; do
+          for file in recovery-guide.css recovery-guide.php index.php; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$file" "ftp://$FTP_SERVER:21/backend/$file"
           done
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
