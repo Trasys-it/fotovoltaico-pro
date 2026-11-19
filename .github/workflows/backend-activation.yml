@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-recovery-0212]
+    branches: [feature/backend-master-0213]
 permissions:
   contents: read
 concurrency:
