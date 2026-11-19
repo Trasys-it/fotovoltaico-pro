@@ -45,8 +45,16 @@ for (const [i,p] of photos.entries()) {
  const res=await fetch(url,{signal:AbortSignal.timeout(30000)});
  if(!res.ok) throw Error('Photo '+p.id+': HTTP '+res.status);
  const input=Buffer.from(await res.arrayBuffer());
- const buf=await sharp(input).rotate().resize(width,height,{fit:'cover'}).webp({quality:77}).toBuffer();
- if(buf.length>350000) throw Error('Image exceeds budget: '+p.name);
+ const budget=i===0?350000:180000;
+ let buf;
+ for(const scale of [1,0.85,0.7,0.55]) {
+  for(const quality of [77,68,59,50,42]) {
+   buf=await sharp(input).rotate().resize(Math.round(width*scale),Math.round(height*scale),{fit:'cover'}).webp({quality,effort:5}).toBuffer();
+   if(buf.length<=budget) break;
+  }
+  if(buf.length<=budget) break;
+ }
+ if(buf.length>budget) throw Error('Image exceeds budget after adaptive compression: '+p.name);
  await writeFile('public/foto/'+p.name+'.webp',buf);
  console.log(p.name,buf.length);
 }
