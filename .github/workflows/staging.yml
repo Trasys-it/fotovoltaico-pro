@@ -1,7 +1,7 @@
 name: Build and deploy staging
 on:
   push:
-    branches: [feature/homepage-staging, feature/privacy-brand-012]
+    branches: [feature/seo-013]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,6 +22,8 @@ jobs:
       - name: Render touch icon
         run: node --input-type=module -e "import sharp from 'sharp'; await sharp('public/favicon.svg').resize(180,180).png().toFile('public/apple-touch-icon.png')"
       - run: npm run build
+        env:
+          PUBLIC_DEPLOY_ENV: staging
       - name: Check homepage
         run: |
           test -s dist/index.html
@@ -33,6 +35,17 @@ jobs:
           grep -q 'Trasys S.r.l.' dist/index.html
           test -s dist/favicon.svg
           test -s dist/apple-touch-icon.png
+          node scripts/check-seo.mjs
+      - name: Lighthouse mobile audit (diagnostic)
+        run: |
+          npm exec --yes --package=@lhci/cli@0.15.1 -- lhci autorun
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse-report
+          path: .lighthouseci/
+          include-hidden-files: true
+          if-no-files-found: warn
       - name: Upload photographs and homepage via verified explicit FTPS
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -48,7 +61,7 @@ jobs:
             test -s "$file"
             curl --fail --silent --show-error --ssl-reqd --ftp-create-dirs --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "$file" "ftp://$FTP_SERVER:21/foto/$(basename "$file")"
           done
-          for asset in favicon.svg apple-touch-icon.png; do
+          for asset in favicon.svg apple-touch-icon.png robots.txt sitemap.xml; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "dist/$asset" "ftp://$FTP_SERVER:21/$asset"
           done
           curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file dist/index.html "ftp://$FTP_SERVER:21/index.html"

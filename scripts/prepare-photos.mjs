@@ -43,8 +43,8 @@ for (const [i,p] of photos.entries()) {
  const input=Buffer.from(await res.arrayBuffer());
  const budget=i===0?350000:180000;
  let buf;
- for(const scale of [1,0.85,0.7,0.55]) {
-  for(const quality of [77,68,59,50,42]) {
+ for(const scale of [1]) {
+  for(const quality of [77,68,59,50,42,34,26,18]) {
    buf=await sharp(input).rotate().resize(Math.round(width*scale),Math.round(height*scale),{fit:'cover'}).webp({quality,effort:5}).toBuffer();
    if(buf.length<=budget) break;
   }
@@ -53,4 +53,10 @@ for (const [i,p] of photos.entries()) {
  if(buf.length>budget) throw Error('Image exceeds budget after adaptive compression: '+p.name);
  await writeFile('public/foto/'+p.name+'.webp',buf);
  console.log(p.name,buf.length);
+ for(const w of (i===0?[480,800]:[360])) {
+  const h=Math.round(w*height/width);
+  const variant=await sharp(buf).resize(w,h).webp({quality:72}).toBuffer();
+  if(variant.length>budget) throw Error('Variant exceeds budget: '+p.name);
+  await writeFile('public/foto/'+p.name+'-'+w+'.webp',variant);
+ }
 }
