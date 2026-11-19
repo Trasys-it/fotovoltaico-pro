@@ -32,8 +32,8 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_STAGING_PASSWORD }}
         run: |
           set -eu
-          test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
-          test "$FTP_SERVER" = ftp.fotovoltaicopro.it
+          test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD" || { echo "Missing staging credentials"; exit 1; }
+          test "$FTP_SERVER" = ns800.seeoux.com || { echo "Unexpected FTP hostname; update FTP_SERVER"; exit 1; }
           curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file dist/index.html "ftp://$FTP_SERVER:21/index.html"
       - name: Verify staging is protected
         run: |
