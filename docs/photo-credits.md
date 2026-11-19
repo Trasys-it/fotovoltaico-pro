@@ -9,4 +9,4 @@ Licenza: https://www.pexels.com/license/ (uso commerciale consentito, nessuna im
 - ambiente: Giant Asparagus, Impianto solare in un’area verde. https://www.pexels.com/photo/aerial-view-of-solar-panels-on-greenfield-35501729/
 - investimenti: Mikhail Nilov, Esame di documenti per un investimento aziendale. https://www.pexels.com/photo/a-close-up-shot-of-people-reviewing-documents-8730981/
 - installazione: Trinh Trần, Tecnico durante la manutenzione di moduli solari. https://www.pexels.com/photo/a-male-solar-technician-installing-a-solar-panel-14613940/
-- analisi-economica: RDNE Stock project, Professionisti durante l’analisi di dati aziendali. https://www.pexels.com/photo/a-businesswoman-looking-at-business-analytivs-8069402/
+- analisi-economica-v2: RDNE Stock project, calcolatrice e grafici finanziari. https://www.pexels.com/photo/a-black-calculator-on-the-table-8068819/

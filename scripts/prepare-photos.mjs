@@ -30,8 +30,8 @@ const photos = [
     "id": 14613940
   },
   {
-    "name": "analisi-economica",
-    "id": 8069402
+    "name": "analisi-economica-v2",
+    "id": 8068819
   }
 ];
 await mkdir('public/foto',{recursive:true});

@@ -1,7 +1,7 @@
 name: Build and deploy staging
 on:
   push:
-    branches: [feature/homepage-staging]
+    branches: [feature/homepage-staging, feature/privacy-brand-012]
 permissions:
   contents: read
 concurrency:
@@ -19,6 +19,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Prepare licensed local photographs
         run: node scripts/prepare-photos.mjs
+      - name: Render touch icon
+        run: node --input-type=module -e "import sharp from 'sharp'; await sharp('public/favicon.svg').resize(180,180).png().toFile('public/apple-touch-icon.png')"
       - run: npm run build
       - name: Check homepage
         run: |
@@ -27,6 +29,10 @@ jobs:
           grep -q 'name="description"' dist/index.html
           grep -q 'rel="canonical"' dist/index.html
           grep -q 'lang="it"' dist/index.html
+          grep -q 'cookie-banner' dist/index.html
+          grep -q 'Trasys S.r.l.' dist/index.html
+          test -s dist/favicon.svg
+          test -s dist/apple-touch-icon.png
       - name: Upload photographs and homepage via verified explicit FTPS
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -41,6 +47,9 @@ jobs:
           for file in dist/foto/*.webp; do
             test -s "$file"
             curl --fail --silent --show-error --ssl-reqd --ftp-create-dirs --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "$file" "ftp://$FTP_SERVER:21/foto/$(basename "$file")"
+          done
+          for asset in favicon.svg apple-touch-icon.png; do
+            curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "dist/$asset" "ftp://$FTP_SERVER:21/$asset"
           done
           curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file dist/index.html "ftp://$FTP_SERVER:21/index.html"
       - name: Verify staging is protected
