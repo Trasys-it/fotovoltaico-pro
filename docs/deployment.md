@@ -1,0 +1,3 @@
+# Prima anteprima
+
+Solo il branch feature/homepage-staging pubblica index.html nello staging via FTPS esplicito; non usa le credenziali produzione e non modifica .htaccess. Nessuna cancellazione remota. Verificare preventivamente che lo staging sia vuoto oppure conservare una copia dell'index precedente. Nessun form reale: occorrono identità del titolare, informativa privacy e backend prima della raccolta dati. Incentivi e certificazioni saranno approfonditi con fonti ufficiali. La produzione rimane esclusa dal workflow; dopo approvazione e merge definire un processo di promozione separato. Test MySQL/PHP e lockfile riproducibile rinviati alla fase successiva.
