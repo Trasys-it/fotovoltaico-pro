@@ -114,6 +114,7 @@ try{
   }else{$message='Richiesta non valida o attivazione scaduta.';}
  }
 }catch(Throwable $ex){$view='locked';http_response_code(503);$message='Configurazione non disponibile o tentativi temporaneamente limitati. Nessun dettaglio riservato viene mostrato.';}
+if($view==='dashboard'){require __DIR__.'/dashboard-view.php';exit;}
 ?>
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if($view==='enroll'):?><script defer src="./totp-qr-v1.js"></script><?php endif;?></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
 <?php if($message!==''):?><p class="status"><?=e($message)?></p><?php endif;?>
