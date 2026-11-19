@@ -1,7 +1,7 @@
 name: Build and deploy staging
 on:
   push:
-    branches: [feature/seo-013]
+    branches: [feature/cookie-fix-014]
 permissions:
   contents: read
 concurrency:
@@ -36,6 +36,18 @@ jobs:
           test -s dist/favicon.svg
           test -s dist/apple-touch-icon.png
           node scripts/check-seo.mjs
+      - name: Browser regression test for cookie notice
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+          npm exec -- astro preview --host 127.0.0.1 --port 4321 > /tmp/fvp-preview.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4321/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/test-cookie.mjs
       - name: Lighthouse mobile audit (diagnostic)
         run: |
           npm exec --yes --package=@lhci/cli@0.15.1 -- lhci autorun
@@ -61,7 +73,7 @@ jobs:
             test -s "$file"
             curl --fail --silent --show-error --ssl-reqd --ftp-create-dirs --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "$file" "ftp://$FTP_SERVER:21/foto/$(basename "$file")"
           done
-          for asset in favicon.svg apple-touch-icon.png robots.txt sitemap.xml; do
+          for asset in favicon.svg apple-touch-icon.png robots.txt sitemap.xml cookie-notice-v2.js; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "dist/$asset" "ftp://$FTP_SERVER:21/$asset"
           done
           curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file dist/index.html "ftp://$FTP_SERVER:21/index.html"
