@@ -27,6 +27,24 @@ function smtpTest(array $cfg,string $to):void{
  $ch=curl_init($scheme.'://'.$cfg['host'].':'.$cfg['port']);
  try{
   if(!curl_setopt_array($ch,[CURLOPT_PROTOCOLS=>CURLPROTO_SMTP|CURLPROTO_SMTPS,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROXY=>'',CURLOPT_RESOLVE=>[$cfg['host'].':'.$cfg['port'].':'.$ips[0]],CURLOPT_IPRESOLVE=>CURL_IPRESOLVE_V4,CURLOPT_USE_SSL=>CURLUSESSL_ALL,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_SSLVERSION=>CURL_SSLVERSION_TLSv1_2,CURLOPT_USERNAME=>$cfg['username'],CURLOPT_PASSWORD=>$cfg['password'],CURLOPT_MAIL_FROM=>'<'.$cfg['from'].'>',CURLOPT_MAIL_RCPT=>['<'.$to.'>'],CURLOPT_UPLOAD=>true,CURLOPT_INFILE=>$stream,CURLOPT_INFILESIZE=>strlen($body),CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>8,CURLOPT_TIMEOUT=>20]))throw new RuntimeException('smtp setup');
-  if(curl_exec($ch)===false)throw new RuntimeException('smtp failed');
+  if(curl_exec($ch)===false)throw new RuntimeException('smtp curl '.curl_errno($ch));
  }finally{curl_close($ch);fclose($stream);}
+}
+
+function smtpSafeError(Throwable $e):string{
+ if($e instanceof InvalidArgumentException)return $e->getMessage()==='new password required'?'Inserisci una nuova password SMTP quando cambi server o username.':'Parametri SMTP non validi: verifica server, porta, credenziali e indirizzi email.';
+ return match($e->getMessage()){
+ 'smtp missing'=>'Nessuna configurazione SMTP salvata.',
+ 'smtp config','crypto','key'=>'Configurazione cifrata non leggibile. Controllare archivio privato e chiave applicativa.',
+ 'smtp save'=>'Scrittura della configurazione non riuscita. Verificare permessi e spazio della directory privata.',
+ 'smtp unavailable','smtp transport'=>'Trasporto SMTP cURL non disponibile sul server oppure destinatario non valido.',
+ 'dns'=>'Risoluzione DNS del server SMTP non riuscita.',
+ 'destination'=>'Destinazione SMTP non consentita: richiesto IPv4 pubblico.',
+ 'smtp curl 7'=>'Connessione SMTP rifiutata o bloccata dal provider (7).',
+ 'smtp curl 28'=>'Tempo di connessione SMTP scaduto (28).',
+ 'smtp curl 35','smtp curl 60','smtp curl 51','smtp curl 64'=>'Verifica TLS o certificato SMTP non riuscita.',
+ 'smtp curl 67'=>'Autenticazione SMTP rifiutata (67).',
+ 'smtp curl 55','smtp curl 56','smtp curl 8','smtp curl 25'=>'Trasmissione o risposta SMTP non valida; verificare mittente e policy del provider.',
+ default=>'Operazione SMTP non riuscita. Nessun dettaglio riservato mostrato.'
+ };
 }

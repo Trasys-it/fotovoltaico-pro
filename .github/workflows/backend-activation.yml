@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-smtp-022]
+    branches: [feature/backend-smtp-fix-0221]
 permissions:
   contents: read
 concurrency:
