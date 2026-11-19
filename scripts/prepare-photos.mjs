@@ -30,10 +30,6 @@ const photos = [
     "id": 14613940
   },
   {
-    "name": "energia-rinnovabile",
-    "id": 36396400
-  },
-  {
     "name": "analisi-economica",
     "id": 8069402
   }
