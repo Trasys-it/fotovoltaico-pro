@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-dashboard-020]
+    branches: [feature/backend-profile-021]
 permissions:
   contents: read
 concurrency:
