@@ -17,6 +17,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - name: Prepare licensed local photographs
+        run: node scripts/prepare-photos.mjs
       - run: npm run build
       - name: Check homepage
         run: |
@@ -25,7 +27,7 @@ jobs:
           grep -q 'name="description"' dist/index.html
           grep -q 'rel="canonical"' dist/index.html
           grep -q 'lang="it"' dist/index.html
-      - name: Upload only homepage via verified explicit FTPS
+      - name: Upload photographs and homepage via verified explicit FTPS
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
@@ -34,6 +36,12 @@ jobs:
           set -eu
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD" || { echo "Missing staging credentials"; exit 1; }
           test "$FTP_SERVER" = ns800.seeoux.com || { echo "Unexpected FTP hostname; update FTP_SERVER"; exit 1; }
+          status=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/index.html)
+          test "$status" = 401
+          for file in dist/foto/*.webp; do
+            test -s "$file"
+            curl --fail --silent --show-error --ssl-reqd --ftp-create-dirs --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "$file" "ftp://$FTP_SERVER:21/foto/$(basename "$file")"
+          done
           curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file dist/index.html "ftp://$FTP_SERVER:21/index.html"
       - name: Verify staging is protected
         run: |
