@@ -7,7 +7,76 @@ header('X-Robots-Tag: noindex, nofollow');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'HEAD') { http_response_code(405); header('Allow: GET, HEAD'); exit; }
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+if (($_SERVER['HTTP_HOST']??'') !== 'staging.fotovoltaicopro.it' || empty($_SERVER['HTTPS']) || $_SERVER['HTTPS']==='off') {http_response_code(403);exit;}
+$dir='/home/tksitaly/fotovoltaicopro-private/staging';
+function e(string $s):string{return htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+function field(string $name,string $label,string $type='text',string $auto='off'):void {echo '<label>'.e($label).'<input required name="'.e($name).'" type="'.e($type).'" autocomplete="'.e($auto).'" maxlength="256"></label>';}
+function formStart():void{echo '<form method="post"><input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">';}
+function action(string $v,string $label):void{echo '<button name="action" value="'.e($v).'">'.e($label).'</button></form>';}
+function base32(string $s):string{$alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';$bits='';foreach(str_split($s) as $c)$bits.=str_pad(decbin(ord($c)),8,'0',STR_PAD_LEFT);$out='';foreach(str_split($bits,5) as $part)$out.=$alphabet[bindec(str_pad($part,5,'0'))];return $out;}
+function otpStep(string $secret,string $code,int $last=-1):?int{if(!preg_match('/^[0-9]{6}$/D',$code))return null;$now=intdiv(time(),30);foreach([$now,$now-1,$now+1] as $step){if($step<=$last)continue;$hash=hash_hmac('sha1',pack('N2',0,$step),$secret,true);$offset=ord($hash[19])&15;$n=unpack('N',substr($hash,$offset,4))[1]&0x7fffffff;if(hash_equals(str_pad((string)($n%1000000),6,'0',STR_PAD_LEFT),$code))return $step;}return null;}
+function limitAttempt(string $dir):void{$f=fopen($dir.'/auth-rate.lock','c+');if(!$f||!flock($f,LOCK_EX))throw new RuntimeException('rate');try{chmod($dir.'/auth-rate.lock',0600);$data=json_decode(stream_get_contents($f),true);$now=time();$data=is_array($data)?array_values(array_filter($data,fn($t)=>is_int($t)&&$t>$now-900)):[];if(count($data)>=15)throw new RuntimeException('rate');$data[]=$now;rewind($f);ftruncate($f,0);fwrite($f,json_encode($data));fflush($f);}finally{flock($f,LOCK_UN);fclose($f);}}
+function validPrivate(string $path,int $mode):bool{return !is_link($path)&&realpath($path)===$path&&(fileperms($path)&0777)===$mode;}
+function keyRead(string $dir):string{$p=$dir.'/app.key';if(!is_file($p)||!validPrivate($p,0600))throw new RuntimeException('key');$k=file_get_contents($p);if(strlen($k)!==SODIUM_CRYPTO_SECRETBOX_KEYBYTES)throw new RuntimeException('key');return $k;}
+function seal(string $s,string $k):string{$n=random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);return base64_encode($n.sodium_crypto_secretbox($s,$n,$k));}
+function unseal(string $s,string $k):string{$v=base64_decode($s,true);if($v===false||strlen($v)<=24)throw new RuntimeException('crypto');$p=sodium_crypto_secretbox_open(substr($v,24),substr($v,0,24),$k);if($p===false)throw new RuntimeException('crypto');return $p;}
+function tokenValid(string $dir,string $input):bool{$p=$dir.'/activation.token';if(!is_file($p)||!validPrivate($p,0600)||filemtime($p)<time()-86400)return false;$token=trim(file_get_contents($p));return strlen($token)>=40&&strlen($token)<=128&&hash_equals($token,$input);}
+$view='locked';$message='';$codes=[];$master='';
+try{
+ umask(0077);
+ if(!validPrivate($dir,0700)||!validPrivate(dirname($dir),0700)||!validPrivate($dir.'/config.php',0600))throw new RuntimeException('private');
+ $cfg=require $dir.'/config.php';$db=$cfg['database'];
+ if(($cfg['environment']??'')!=='staging'||$db['name']!=='tksitaly_fv_stage'||$db['user']!=='tksitaly_fv_stage'||$db['host']!=='localhost')throw new RuntimeException('environment');
+ $pdo=new PDO('mysql:host=localhost;dbname=tksitaly_fv_stage;charset=utf8mb4',$db['user'],$db['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+ $sessions=$dir.'/sessions';if(!is_dir($sessions)&&!mkdir($sessions,0700))throw new RuntimeException('session');if(!validPrivate($sessions,0700))throw new RuntimeException('session');
+ ini_set('session.save_path',$sessions);ini_set('session.use_strict_mode','1');ini_set('session.use_only_cookies','1');session_name('__Secure-FVPstage');session_set_cookie_params(['lifetime'=>0,'path'=>'/backend/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);session_start();
+ if(isset($_SESSION['seen'])&&(time()-$_SESSION['seen']>900||time()-($_SESSION['started']??0)>28800)){$_SESSION=[];session_regenerate_id(true);}
+ $_SESSION['started']??=time();$_SESSION['seen']=time();$_SESSION['csrf']??=bin2hex(random_bytes(32));
+ $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_admin (id TINYINT PRIMARY KEY, username VARCHAR(64) NOT NULL, email VARCHAR(254) NOT NULL, password_hash VARCHAR(255) NOT NULL, totp_cipher TEXT NOT NULL, last_step BIGINT NOT NULL, recovery_hashes TEXT NOT NULL, master_hash VARCHAR(255) NOT NULL, CONSTRAINT fvp_single_admin CHECK (id=1)) ENGINE=InnoDB");
+ $admin=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);
+ $view=$admin?'login':(is_file($dir.'/activation.token')?'token':'locked');
+ if($admin&&($_SESSION['auth']??false)===true)$view='dashboard';
+ if(!$admin&&isset($_SESSION['enroll'])&&($_SESSION['enroll_until']??0)>time())$view='enroll';
+ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
+  if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
+  $act=$_POST['action']??'';
+  if($act==='logout'){$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
+  if(!in_array($act,['token','enroll','login'],true))throw new RuntimeException('action');
+  limitAttempt($dir);
+  if($act==='token'&&!$admin&&tokenValid($dir,(string)($_POST['token']??''))){
+   session_regenerate_id(true);$_SESSION['enroll']=bin2hex(random_bytes(20));$_SESSION['enroll_until']=time()+600;$_SESSION['token_digest']=hash('sha256',(string)$_POST['token']);$view='enroll';
+  }elseif($act==='enroll'&&!$admin&&$view==='enroll'){
+   $user=(string)($_POST['username']??'');$email=(string)($_POST['email']??'');$pw=(string)($_POST['password']??'');$secret=hex2bin($_SESSION['enroll']);$step=otpStep($secret,(string)($_POST['otp']??''));
+   $p=$dir.'/activation.token';$token=is_file($p)&&validPrivate($p,0600)?trim(file_get_contents($p)):'';
+   if(!tokenValid($dir,$token)||!hash_equals($_SESSION['token_digest'],hash('sha256',$token))||!preg_match('/^[A-Za-z0-9_.-]{3,64}$/D',$user)||!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>254||mb_strlen($pw)<15||strlen($pw)>256||$pw!==($_POST['confirm']??null)||$step===null){$message='Dati non validi o codice temporaneo errato. Riprova.';}
+   else{
+    $lock=fopen($dir.'/activation.lock','c+');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('lock');
+    try{
+     if($pdo->query('SELECT COUNT(*) FROM fvp_admin')->fetchColumn()!=0||!tokenValid($dir,$token))throw new RuntimeException('used');
+     $path=$dir.'/app.key';if(!is_file($path)){$fp=fopen($path,'xb');if(!$fp)throw new RuntimeException('key');try{if(fwrite($fp,random_bytes(32))!==32)throw new RuntimeException('key');}finally{fclose($fp);}chmod($path,0600);}
+     $key=keyRead($dir);$codes=[];$hashes=[];for($i=0;$i<8;$i++){$code=bin2hex(random_bytes(16));$codes[]=$code;$hashes[]=password_hash($code,PASSWORD_ARGON2ID);}
+     $master=bin2hex(random_bytes(32));
+     $q=$pdo->prepare('INSERT INTO fvp_admin (id,username,email,password_hash,totp_cipher,last_step,recovery_hashes,master_hash) VALUES (1,?,?,?,?,?,?,?)');
+     $q->execute([$user,$email,password_hash($pw,PASSWORD_ARGON2ID),seal($secret,$key),$step,json_encode($hashes,JSON_THROW_ON_ERROR),password_hash($master,PASSWORD_ARGON2ID)]);
+     @unlink($p);$_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));$_SESSION['started']=time();$_SESSION['seen']=time();$_SESSION['auth']=true;$view='recovery';
+    }finally{flock($lock,LOCK_UN);fclose($lock);}
+   }
+  }elseif($act==='login'&&$admin&&$view==='login'){
+   $pw=(string)($_POST['password']??'');$user=(string)($_POST['username']??'');$ok=password_verify($pw,$admin['password_hash'])&&hash_equals($admin['username'],$user);
+   $step=$ok?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),(string)($_POST['otp']??''),(int)$admin['last_step']):null;
+   if($step!==null){$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<?');$q->execute([$step,$step]);if($q->rowCount()===1){$_SESSION=[];session_regenerate_id(true);$_SESSION=['auth'=>true,'csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];header('Location: ./',true,303);exit;}}
+   $message='Accesso non riuscito. Verifica le credenziali e attendi un nuovo codice MFA.';
+  }else{$message='Richiesta non valida o attivazione scaduta.';}
+ }
+}catch(Throwable $ex){$view='locked';$message='Configurazione non disponibile o tentativi temporaneamente limitati. Nessun dettaglio riservato viene mostrato.';}
 ?>
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./backend.css"></head><body><main><article><img src="/favicon.svg" alt="" width="80" height="80"><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1>Prima configurazione</h1><p class="status">Ambiente di staging · configurazione protetta</p><p>La registrazione amministrativa non è ancora abilitata. Prima di aprire l’installazione, occorre predisporre la configurazione privata del database e il token di attivazione monouso.</p><ol><li>Verifica ambiente PHP</li><li>Configurazione privata e database</li><li>Creazione amministratore</li><li>Attivazione MFA e chiavi di recupero</li><li>Configurazione SMTP</li></ol><p class="small">Nessuna password o credenziale è richiesta in questa pagina. Non inserire segreti nella chat o nel repository.</p><a href="/">Torna al portale</a></article></main><footer>Trasys S.r.l. · Fotovoltaico Pro</footer></body></html>
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','recovery'=>'Chiavi di recupero','login'=>'Accesso riservato','dashboard'=>'Dashboard','default'=>'Prima configurazione'})?></h1>
+<?php if($message!==''):?><p class="status"><?=e($message)?></p><?php endif;?>
+<?php if($view==='token'):formStart();field('token','Token di attivazione','password');action('token','Continua');?>
+<?php elseif($view==='enroll'):?><p>Nel tuo Authenticator aggiungi manualmente un account TOTP, 6 cifre, 30 secondi, SHA-1. Chiave:</p><p class="secret"><?=e(base32(hex2bin($_SESSION['enroll'])))?></p><?php formStart();field('username','Nome utente','text','username');field('email','Email','email','email');field('password','Password (almeno 15 caratteri)','password','new-password');field('confirm','Conferma password','password','new-password');field('otp','Codice Authenticator');action('enroll','Attiva amministratore');?>
+<?php elseif($view==='recovery'):?><p>Conserva offline queste chiavi: saranno mostrate soltanto ora. Il flusso di recupero non è ancora attivo in questa release di staging.</p><ul><?php foreach($codes as $c):?><li class="secret"><?=e($c)?></li><?php endforeach;?></ul><p><strong>Master Recovery Key</strong></p><p class="secret"><?=e($master)?></p><a href="./">Vai alla dashboard</a>
+<?php elseif($view==='login'):formStart();field('username','Nome utente','text','username');field('password','Password','password','current-password');field('otp','Codice Authenticator');action('login','Accedi');?>
+<?php elseif($view==='dashboard'):?><p class="status">Accesso verificato con MFA · staging</p><p>SEO, analytics, SMTP, editor e backup: moduli non ancora attivi.</p><?php formStart();action('logout','Esci');?>
+<?php else:?><p>La registrazione amministrativa è bloccata. Predisporre il token privato monouso tramite cPanel.</p><?php endif;?>
+</article></main><footer>Trasys S.r.l. · Fotovoltaico Pro</footer></body></html>
