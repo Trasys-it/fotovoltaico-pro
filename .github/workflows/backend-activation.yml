@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-checkbox-ui-0114]
+    branches: [feature/backend-dashboard-020]
 permissions:
   contents: read
 concurrency:
@@ -16,6 +16,12 @@ jobs:
       - name: Syntax and host guard
         run: |
           php -l backend/index.php
+          php -l backend/dashboard-view.php
+          test -z "$(php backend/dashboard-view.php)"
+          php -r 'session_start(); $_SESSION=["auth"=>true,"csrf"=>"fixture"]; $view="dashboard"; $admin=["username"=>"Fixture","email"=>"fixture@example.test"]; function e(string $s):string{return htmlspecialchars($s, ENT_QUOTES, "UTF-8");} function formStart():void{echo "<form>";} function action(string $v,string $l):void{echo "</form>";} require "backend/dashboard-view.php";' > /tmp/fvp-dashboard.html
+          grep -q 'Benvenuto, Fixture' /tmp/fvp-dashboard.html
+          grep -q 'Analytics non configurato' /tmp/fvp-dashboard.html
+          grep -q '</html>' /tmp/fvp-dashboard.html
           test -z "$(php backend/index.php)"
           HTTP_HOST=staging.fotovoltaicopro.it HTTPS=on REQUEST_METHOD=GET php backend/index.php > /tmp/fvp-locked.html
           grep -q "Prima configurazione" /tmp/fvp-locked.html
@@ -53,7 +59,7 @@ jobs:
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
-          for file in backend.css; do
+          for file in dashboard-v020.css dashboard-v020.js dashboard-view.php index.php; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$file" "ftp://$FTP_SERVER:21/backend/$file"
           done
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
