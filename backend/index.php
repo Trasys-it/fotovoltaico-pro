@@ -23,6 +23,13 @@ function keyRead(string $dir):string{$p=$dir.'/app.key';if(!is_file($p)||!validP
 function seal(string $s,string $k):string{$n=random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);return base64_encode($n.sodium_crypto_secretbox($s,$n,$k));}
 function unseal(string $s,string $k):string{$v=base64_decode($s,true);if($v===false||strlen($v)<=24)throw new RuntimeException('crypto');$p=sodium_crypto_secretbox_open(substr($v,24),substr($v,0,24),$k);if($p===false)throw new RuntimeException('crypto');return $p;}
 function tokenValid(string $dir,string $input):bool{$p=$dir.'/activation.token';if(!is_file($p)||!validPrivate($p,0600)||filemtime($p)<time()-86400)return false;$token=trim(file_get_contents($p));return strlen($token)>=40&&strlen($token)<=128&&hash_equals($token,$input);}
+function recoveryDownload(string $username,string $key,string $master=''):never {
+ header('Content-Type: text/plain; charset=UTF-8');
+ header('Content-Disposition: attachment; filename="FotovoltaicoPro-Staging-Recovery.txt"');
+ echo "Fotovoltaico Pro — Staging\nUtente: ".$username."\nData UTC: ".gmdate('c')."\nRecovery Key: ".$key."\n";
+ echo $master!==''?"Master Recovery Key: ".$master."\n":"Master Recovery Key: conserva quella originale separatamente.\n";
+ echo "Conservare offline in luogo protetto. Il recupero account non è ancora operativo.\n";exit;
+}
 $view='locked';$message='';$codes=[];$master='';
 try{
  umask(0077);
@@ -41,15 +48,47 @@ try{
  $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_admin (id TINYINT PRIMARY KEY, username VARCHAR(64) NOT NULL, email VARCHAR(254) NOT NULL, password_hash VARCHAR(255) NOT NULL, totp_cipher TEXT NOT NULL, last_step BIGINT NOT NULL, recovery_hashes TEXT NOT NULL, master_hash VARCHAR(255) NOT NULL, CONSTRAINT fvp_single_admin CHECK (id=1)) ENGINE=InnoDB");
  $admin=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);
  $view=$admin?'login':(is_file($dir.'/activation.token')?'token':'locked');
- if($admin&&session_status()===PHP_SESSION_ACTIVE&&($_SESSION['auth']??false)===true)$view='dashboard';
+ if($admin&&session_status()===PHP_SESSION_ACTIVE&&($_SESSION['auth']??false)===true){
+  $hashes=json_decode($admin['recovery_hashes'],true,512,JSON_THROW_ON_ERROR);
+  if(!is_array($hashes)||count($hashes)<1)throw new RuntimeException('recovery state');
+  if(isset($_SESSION['recovery_pending'])){
+   $pending=$_SESSION['recovery_pending'];
+   if(($pending['until']??0)<time()||!hash_equals($admin['recovery_hashes'],$pending['expected']??'')){unset($_SESSION['recovery_pending']);}
+  }
+  $view=isset($_SESSION['recovery_pending'])?'recovery':(count($hashes)>1?'rotate':'dashboard');
+ }
  if(!$admin&&isset($_SESSION['enroll'])&&($_SESSION['enroll_until']??0)>time())$view='enroll';
  if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
   if($act==='logout'){$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login'],true))throw new RuntimeException('action');
-  limitAttempt($dir);
-  if($act==='token'&&!$admin&&tokenValid($dir,(string)($_POST['token']??''))){
+  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery'],true))throw new RuntimeException('action');
+  if(!in_array($act,['download','confirm_recovery'],true))limitAttempt($dir);
+  if($act==='rotate'&&$admin&&$view==='rotate'){
+   $pw=(string)($_POST['password']??'');
+   $step=password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),(string)($_POST['otp']??''),(int)$admin['last_step']):null;
+   if($step!==null){
+    $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY recovery_hashes=BINARY ?');
+    $q->execute([$step,$step,$admin['recovery_hashes']]);
+    if($q->rowCount()===1){
+     $_SESSION['recovery_pending']=['key'=>bin2hex(random_bytes(32)),'master'=>'','expected'=>$admin['recovery_hashes'],'until'=>time()+600,'downloaded'=>false,'new'=>false];$view='recovery';
+    }else{$message='Richiesta già utilizzata. Riprova.';}
+   }else{$message='Verifica non riuscita. Attendi un nuovo codice MFA.';}
+  }elseif($act==='download'&&$admin&&$view==='recovery'){
+   $_SESSION['recovery_pending']['downloaded']=true;
+   recoveryDownload($admin['username'],$pending['key'],$pending['master']);
+  }elseif($act==='confirm_recovery'&&$admin&&$view==='recovery'){
+   if(!($pending['downloaded']??false)||($_POST['saved']??'')!=='yes'){$message='Scarica il file e conferma il salvataggio.';}
+   else{
+    if(!$pending['new']){
+     $newHashes=json_encode([password_hash($pending['key'],PASSWORD_ARGON2ID)],JSON_THROW_ON_ERROR);
+     $q=$pdo->prepare('UPDATE fvp_admin SET recovery_hashes=? WHERE id=1 AND BINARY recovery_hashes=BINARY ?');
+     $q->execute([$newHashes,$pending['expected']]);
+     if($q->rowCount()!==1)throw new RuntimeException('recovery changed');
+    }
+    unset($_SESSION['recovery_pending']);header('Location: ./',true,303);exit;
+   }
+  }elseif($act==='token'&&!$admin&&tokenValid($dir,(string)($_POST['token']??''))){
    session_regenerate_id(true);$_SESSION['enroll']=bin2hex(random_bytes(20));$_SESSION['enroll_until']=time()+600;$_SESSION['token_digest']=hash('sha256',(string)$_POST['token']);$view='enroll';
   }elseif($act==='enroll'&&!$admin&&$view==='enroll'){
    $user=(string)($_POST['username']??'');$email=(string)($_POST['email']??'');$pw=(string)($_POST['password']??'');$secret=hex2bin($_SESSION['enroll']);$step=otpStep($secret,(string)($_POST['otp']??''));
@@ -60,11 +99,11 @@ try{
     try{
      if($pdo->query('SELECT COUNT(*) FROM fvp_admin')->fetchColumn()!=0||!tokenValid($dir,$token))throw new RuntimeException('used');
      $path=$dir.'/app.key';if(!is_file($path)){$fp=fopen($path,'xb');if(!$fp)throw new RuntimeException('key');try{if(fwrite($fp,random_bytes(32))!==32)throw new RuntimeException('key');}finally{fclose($fp);}chmod($path,0600);}
-     $key=keyRead($dir);$codes=[];$hashes=[];for($i=0;$i<8;$i++){$code=bin2hex(random_bytes(16));$codes[]=$code;$hashes[]=password_hash($code,PASSWORD_ARGON2ID);}
+     $key=keyRead($dir);$code=bin2hex(random_bytes(32));$hashes=[password_hash($code,PASSWORD_ARGON2ID)];$encodedHashes=json_encode($hashes,JSON_THROW_ON_ERROR);
      $master=bin2hex(random_bytes(32));
      $q=$pdo->prepare('INSERT INTO fvp_admin (id,username,email,password_hash,totp_cipher,last_step,recovery_hashes,master_hash) VALUES (1,?,?,?,?,?,?,?)');
-     $q->execute([$user,$email,password_hash($pw,PASSWORD_ARGON2ID),seal($secret,$key),$step,json_encode($hashes,JSON_THROW_ON_ERROR),password_hash($master,PASSWORD_ARGON2ID)]);
-     @unlink($p);$_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));$_SESSION['started']=time();$_SESSION['seen']=time();$_SESSION['auth']=true;$view='recovery';
+     $q->execute([$user,$email,password_hash($pw,PASSWORD_ARGON2ID),seal($secret,$key),$step,$encodedHashes,password_hash($master,PASSWORD_ARGON2ID)]);
+     @unlink($p);$_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));$_SESSION['started']=time();$_SESSION['seen']=time();$_SESSION['auth']=true;$_SESSION['recovery_pending']=['key'=>$code,'master'=>$master,'expected'=>$encodedHashes,'until'=>time()+600,'downloaded'=>false,'new'=>true];$view='recovery';$pending=$_SESSION['recovery_pending'];
     }finally{flock($lock,LOCK_UN);fclose($lock);}
    }
   }elseif($act==='login'&&$admin&&$view==='login'){
@@ -76,11 +115,12 @@ try{
  }
 }catch(Throwable $ex){$view='locked';http_response_code(503);$message='Configurazione non disponibile o tentativi temporaneamente limitati. Nessun dettaglio riservato viene mostrato.';}
 ?>
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if($view==='enroll'):?><script defer src="./totp-qr-v1.js"></script><?php endif;?></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','recovery'=>'Chiavi di recupero','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if($view==='enroll'):?><script defer src="./totp-qr-v1.js"></script><?php endif;?></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
 <?php if($message!==''):?><p class="status"><?=e($message)?></p><?php endif;?>
 <?php if($view==='token'):formStart();field('token','Token di attivazione','password');action('token','Continua');?>
 <?php elseif($view==='enroll'):?><?php $secretText=base32(hex2bin($_SESSION['enroll']));$issuer='Fotovoltaico Pro (staging)';$account='Amministratore';?><p>Apri Google Authenticator, scegli Aggiungi account e scansiona il QR Code.</p><canvas id="totp-qr" data-uri="<?=e(enrollmentUri($issuer,$account,$secretText))?>" width="256" height="256" aria-label="QR Code Authenticator"></canvas><p id="qr-status" role="status">Se il QR non compare, usa la chiave manuale.</p><p>Chiave manuale (TOTP, SHA-1, 6 cifre, 30 secondi):</p><p class="secret" id="totp-secret"><?=e($secretText)?></p><button type="button" id="copy-secret">Copia chiave</button><?php formStart();field('username','Nome utente','text','username');field('email','Email','email','email');field('password','Password (almeno 15 caratteri)','password','new-password');field('confirm','Conferma password','password','new-password');field('otp','Codice Authenticator');action('enroll','Attiva amministratore');?>
-<?php elseif($view==='recovery'):?><p>Conserva offline queste chiavi: saranno mostrate soltanto ora. Il flusso di recupero non è ancora attivo in questa release di staging.</p><ul><?php foreach($codes as $c):?><li class="secret"><?=e($c)?></li><?php endforeach;?></ul><p><strong>Master Recovery Key</strong></p><p class="secret"><?=e($master)?></p><a href="./">Vai alla dashboard</a>
+<?php elseif($view==='rotate'):?><p>Passaggio da otto Recovery Key a una. Username, password, Authenticator e Master Recovery Key rimangono invariati. Conferma la tua identità.</p><?php formStart();field('password','Password','password','current-password');field('otp','Nuovo codice Authenticator');action('rotate','Genera nuova Recovery Key');?>
+<?php elseif($view==='recovery'):?><p>Scarica il file e conservalo offline. <?php if(!$_SESSION['recovery_pending']['new']):?>Le vecchie chiavi restano registrate fino alla conferma. Conserva la Master Recovery Key originale.<?php else:?>Il file contiene anche la Master Recovery Key.<?php endif;?> Il recupero non è ancora operativo.</p><?php formStart();action('download','Scarica chiavi di recupero');formStart();?><label><input type="checkbox" name="saved" value="yes" required> Confermo di aver salvato le chiavi.</label><?php action('confirm_recovery','Conferma e accedi alla dashboard');?>
 <?php elseif($view==='login'):formStart();field('username','Nome utente','text','username');field('password','Password','password','current-password');field('otp','Codice Authenticator');action('login','Accedi');?>
 <?php elseif($view==='dashboard'):?><p class="status">Accesso verificato con MFA · staging</p><p>SEO, analytics, SMTP, editor e backup: moduli non ancora attivi.</p><?php formStart();action('logout','Esci');?>
 <?php else:?><p>La registrazione amministrativa è bloccata. Predisporre il token privato monouso tramite cPanel.</p><?php endif;?>

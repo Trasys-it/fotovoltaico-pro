@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-totp-qr-0112]
+    branches: [feature/backend-recovery-0113]
 permissions:
   contents: read
 concurrency:
