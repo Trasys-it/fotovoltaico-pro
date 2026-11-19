@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-activation-fix-0111]
+    branches: [feature/backend-totp-qr-0112]
 permissions:
   contents: read
 concurrency:
@@ -21,6 +21,28 @@ jobs:
           grep -q "Prima configurazione" /tmp/fvp-locked.html
           grep -q "registrazione amministrativa è bloccata" /tmp/fvp-locked.html
           grep -q "</html>" /tmp/fvp-locked.html
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build local QR bundle and decode synthetic fixture
+        run: |
+          mkdir -p /tmp/fvp-qr
+          cp backend/totp-qr-entry.mjs /tmp/fvp-qr/
+          cd /tmp/fvp-qr
+          npm install --ignore-scripts --no-audit --no-fund --save-exact qrcode@1.5.4 esbuild@0.25.12 jsqr@1.4.0 pngjs@7.0.0
+          node - <<'NODE'
+          const QR = require('qrcode');
+          const {PNG} = require('pngjs');
+          const decode = require('jsqr');
+          const assert = require('node:assert/strict');
+          const uri = 'otpauth://totp/Test:Admin?secret=JBSWY3DPEHPK3PXP&issuer=Test&algorithm=SHA1&digits=6&period=30';
+          QR.toBuffer(uri,{width:256,margin:4,errorCorrectionLevel:'M'}).then(buf=>{
+            const p=PNG.sync.read(buf);
+            assert.equal(decode(new Uint8ClampedArray(p.data),p.width,p.height).data,uri);
+          }).catch(e=>{console.error(e);process.exitCode=1;});
+          NODE
+          node node_modules/esbuild/bin/esbuild totp-qr-entry.mjs --bundle --platform=browser --minify --outfile="$GITHUB_WORKSPACE/backend/totp-qr-v1.js"
+          test -s "$GITHUB_WORKSPACE/backend/totp-qr-v1.js"
       - name: Deploy to protected staging
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -31,7 +53,7 @@ jobs:
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
-          for file in backend.css index.php; do
+          for file in totp-qr-v1.js backend.css index.php; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$file" "ftp://$FTP_SERVER:21/backend/$file"
           done
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
