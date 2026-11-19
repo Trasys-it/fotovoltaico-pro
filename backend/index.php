@@ -39,6 +39,12 @@ function recoveryDownload(string $username,string $key,string $master=''):never 
  echo $master!==''?"Master Recovery Key: ".$master."\n":"Master Recovery Key: conserva quella originale separatamente.\n";
  echo "Conservare offline in luogo protetto. Per recuperare MFA usa username, password e Recovery Key. La Master Recovery Key richiede anche la verifica del controllo dell’hosting.\n";exit;
 }
+function auditEvent(PDO $pdo,string $event,string $outcome):void{
+ try{$q=$pdo->prepare('INSERT INTO fvp_security_audit (created_at,event,outcome) VALUES (UTC_TIMESTAMP(),?,?)');$q->execute([$event,$outcome]);}catch(Throwable $e){error_log('FVP security audit unavailable');}
+}
+function registerSession(PDO $pdo,array $admin):void{
+ $id=bin2hex(random_bytes(32));$q=$pdo->prepare('INSERT INTO fvp_security_sessions (id,fingerprint,created_at,last_seen) VALUES (?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())');$q->execute([$id,authFingerprint($admin)]);$_SESSION['registry_id']=$id;
+}
 $view='locked';$message='';$codes=[];$master='';
 try{
  umask(0077);
@@ -55,10 +61,19 @@ try{
  if(isset($_SESSION['seen'])&&(time()-$_SESSION['seen']>900||time()-($_SESSION['started']??0)>28800)){$_SESSION=[];session_regenerate_id(true);}
  $_SESSION['started']??=time();$_SESSION['seen']=time();$_SESSION['csrf']??=bin2hex(random_bytes(32));
  $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_admin (id TINYINT PRIMARY KEY, username VARCHAR(64) NOT NULL, email VARCHAR(254) NOT NULL, password_hash VARCHAR(255) NOT NULL, totp_cipher TEXT NOT NULL, last_step BIGINT NOT NULL, recovery_hashes TEXT NOT NULL, master_hash VARCHAR(255) NOT NULL, CONSTRAINT fvp_single_admin CHECK (id=1)) ENGINE=InnoDB");
+ $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_security_audit (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,created_at DATETIME NOT NULL,event VARCHAR(48) NOT NULL,outcome VARCHAR(16) NOT NULL,INDEX(created_at)) ENGINE=InnoDB");
+ $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_security_sessions (id CHAR(64) PRIMARY KEY,fingerprint CHAR(64) NOT NULL,created_at DATETIME NOT NULL,last_seen DATETIME NOT NULL,INDEX(last_seen)) ENGINE=InnoDB");
+ $pdo->exec("DELETE FROM fvp_security_sessions WHERE last_seen < UTC_TIMESTAMP()-INTERVAL 15 MINUTE OR created_at < UTC_TIMESTAMP()-INTERVAL 8 HOUR");
+ $pdo->exec("DELETE FROM fvp_security_audit WHERE created_at < UTC_TIMESTAMP()-INTERVAL 30 DAY");
  $admin=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);
  $view=$admin?'login':(is_file($dir.'/activation.token')?'token':'locked');
- if($admin&&($_SESSION['auth']??false)===true&&(!is_string($_SESSION['auth_fingerprint']??null)||!hash_equals(authFingerprint($admin),$_SESSION['auth_fingerprint']))){
+ if($admin&&($_SESSION['auth']??false)===true&&(!is_string($_SESSION['auth_fingerprint']??null)||!hash_equals(authFingerprint($admin),$_SESSION['auth_fingerprint'])||!is_string($_SESSION['registry_id']??null))){
   $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];
+ }
+ if($admin&&($_SESSION['auth']??false)===true){
+  $q=$pdo->prepare('SELECT id FROM fvp_security_sessions WHERE id=? AND fingerprint=? AND last_seen>=UTC_TIMESTAMP()-INTERVAL 15 MINUTE AND created_at>=UTC_TIMESTAMP()-INTERVAL 8 HOUR');$q->execute([$_SESSION['registry_id'],authFingerprint($admin)]);
+  if(!$q->fetchColumn()){$_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];}
+  else{$q=$pdo->prepare('UPDATE fvp_security_sessions SET last_seen=UTC_TIMESTAMP() WHERE id=?');$q->execute([$_SESSION['registry_id']]);}
  }
  if($admin&&session_status()===PHP_SESSION_ACTIVE&&($_SESSION['auth']??false)===true){
   $hashes=json_decode($admin['recovery_hashes'],true,512,JSON_THROW_ON_ERROR);
@@ -81,10 +96,19 @@ try{
  if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
-  if($act==='logout'){$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel'],true))throw new RuntimeException('action');
+  if($act==='logout'){if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);auditEvent($pdo,'logout','success');}$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
+  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others'],true))throw new RuntimeException('action');
   if(!in_array($act,['download','confirm_recovery','mfa_cancel','reset_download','reset_cancel','master_cancel'],true))limitAttempt($dir);
-  if($act==='master_cancel'&&$view==='master_proof'){
+  if($act==='revoke_others'&&$admin&&$view==='dashboard'){
+   $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
+   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
+   if($step===null){auditEvent($pdo,'revoke_sessions','failure');$message='Verifica password/MFA non riuscita.';}
+   else{
+    $pdo->beginTransaction();
+    try{$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()!==1)throw new RuntimeException('credentials changed');$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id<>?');$q->execute([$_SESSION['registry_id']]);$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+    auditEvent($pdo,'revoke_sessions','success');$message='Altre sessioni revocate.';
+   }
+  }elseif($act==='master_cancel'&&$view==='master_proof'){
    unset($_SESSION['master_challenge']);header('Location: ./',true,303);exit;
   }elseif($act==='master_begin'&&$admin&&$view==='login'){
    if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
@@ -93,7 +117,7 @@ try{
   }elseif($act==='master_proof'&&$admin&&$view==='master_proof'){
    $user=$_POST['username']??null;$masterInput=$_POST['master_key']??null;$pw=$_POST['new_password']??null;
    if(!is_string($user)||!hash_equals($admin['username'],$user)||!is_string($masterInput)||!preg_match('/^[a-f0-9]{64}$/D',$masterInput)||!is_string($pw)||strlen($pw)>256||mb_strlen($pw)<15||$pw!==($_POST['confirm_password']??null)||!hostingProof($dir,$challenge['value'],$challenge['issued'])||!password_verify($masterInput,$admin['master_hash'])){
-    $message='Verifica non riuscita. Controlla i dati e il file privato.';
+    auditEvent($pdo,'master_proof','failure');$message='Verifica non riuscita. Controlla i dati e il file privato.';
    }else{
     $lock=fopen($dir.'/master-proof.lock','c+');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('proof lock');
     try{
@@ -101,7 +125,7 @@ try{
      if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
      $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time(),'reset_pending'=>['secret'=>bin2hex(random_bytes(20)),'state'=>recoveryState($admin),'until'=>time()+600,'master_mode'=>true,'password_hash'=>password_hash($pw,PASSWORD_ARGON2ID)]];
     }finally{flock($lock,LOCK_UN);fclose($lock);}
-    header('Location: ./',true,303);exit;
+    auditEvent($pdo,'master_proof','success');header('Location: ./',true,303);exit;
    }
   }elseif($act==='reset_cancel'&&$admin&&in_array($view,['login','reset_mfa','reset_save'],true)){
    unset($_SESSION['reset_pending']);header('Location: ./',true,303);exit;
@@ -113,10 +137,10 @@ try{
     $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time(),'reset_pending'=>['secret'=>bin2hex(random_bytes(20)),'state'=>recoveryState($admin),'until'=>time()+600]];
     header('Location: ./',true,303);exit;
    }
-   $message='Verifica recupero non riuscita.';
+   auditEvent($pdo,'recovery_proof','failure');$message='Verifica recupero non riuscita.';
   }elseif($act==='reset_verify'&&$admin&&$view==='reset_mfa'){
    $otp=$_POST['new_otp']??null;$step=is_string($otp)?otpStep(hex2bin($reset['secret']),$otp):null;
-   if($step===null){$message='Codice del nuovo Authenticator non valido.';}
+   if($step===null){auditEvent($pdo,'recovery_totp','failure');$message='Codice del nuovo Authenticator non valido.';}
    else{
     $_SESSION['reset_pending']['step']=$step;
     $_SESSION['reset_pending']['key']=bin2hex(random_bytes(32));
@@ -133,7 +157,7 @@ try{
     $q=$pdo->prepare('UPDATE fvp_admin SET password_hash=?,totp_cipher=?,last_step=?,recovery_hashes=?,master_hash=? WHERE id=1 AND BINARY password_hash=BINARY ? AND BINARY email=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY recovery_hashes=BINARY ? AND BINARY master_hash=BINARY ?');
     $q->execute([$reset['password_hash']??$admin['password_hash'],seal(hex2bin($reset['secret']),keyRead($dir)),$reset['step'],json_encode([password_hash($reset['key'],PASSWORD_ARGON2ID)],JSON_THROW_ON_ERROR),!empty($reset['master_mode'])?password_hash($reset['master'],PASSWORD_ARGON2ID):$admin['master_hash'],$admin['password_hash'],$admin['email'],$admin['totp_cipher'],$admin['recovery_hashes'],$admin['master_hash']]);
     if($q->rowCount()!==1)throw new RuntimeException('recovery changed');
-    $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
+    auditEvent($pdo,!empty($reset['master_mode'])?'master_recovery':'recovery','success');$_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
     $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time(),'profile_notice'=>true];
     header('Location: ./',true,303);exit;
    }
@@ -160,7 +184,7 @@ try{
      $q=$pdo->prepare('UPDATE fvp_admin SET totp_cipher=?,last_step=? WHERE id=1 AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');
      $q->execute([seal($secret,keyRead($dir)),$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);
      if($q->rowCount()!==1)throw new RuntimeException('mfa changed');
-     $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
+     auditEvent($pdo,'mfa_change','success');$_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
      $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time(),'profile_notice'=>true];
      header('Location: ./',true,303);exit;
     }
@@ -177,7 +201,7 @@ try{
     $q=$pdo->prepare('UPDATE fvp_admin SET password_hash=?,email=?,last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY email=BINARY ? AND BINARY totp_cipher=BINARY ?');
     $q->execute([$hash,$nextEmail,$step,$step,$admin['password_hash'],$admin['email'],$admin['totp_cipher']]);
     if($q->rowCount()!==1)throw new RuntimeException('profile changed');
-    $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
+    auditEvent($pdo,$act,'success');$_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
     $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time(),'profile_notice'=>true];
     header('Location: ./',true,303);exit;
    }
@@ -220,19 +244,19 @@ try{
      $master=bin2hex(random_bytes(32));
      $q=$pdo->prepare('INSERT INTO fvp_admin (id,username,email,password_hash,totp_cipher,last_step,recovery_hashes,master_hash) VALUES (1,?,?,?,?,?,?,?)');
      $q->execute([$user,$email,password_hash($pw,PASSWORD_ARGON2ID),seal($secret,$key),$step,$encodedHashes,password_hash($master,PASSWORD_ARGON2ID)]);
-     @unlink($p);$_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));$_SESSION['started']=time();$_SESSION['seen']=time();$_SESSION['auth']=true;$fresh=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);$_SESSION['auth_fingerprint']=authFingerprint($fresh);$_SESSION['recovery_pending']=['key'=>$code,'master'=>$master,'expected'=>$encodedHashes,'until'=>time()+600,'downloaded'=>false,'new'=>true];$view='recovery';$pending=$_SESSION['recovery_pending'];
+     @unlink($p);$_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));$_SESSION['started']=time();$_SESSION['seen']=time();$_SESSION['auth']=true;$fresh=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);$_SESSION['auth_fingerprint']=authFingerprint($fresh);registerSession($pdo,$fresh);auditEvent($pdo,'enrollment','success');$_SESSION['recovery_pending']=['key'=>$code,'master'=>$master,'expected'=>$encodedHashes,'until'=>time()+600,'downloaded'=>false,'new'=>true];$view='recovery';$pending=$_SESSION['recovery_pending'];
     }finally{flock($lock,LOCK_UN);fclose($lock);}
    }
   }elseif($act==='login'&&$admin&&$view==='login'){
    $pw=(string)($_POST['password']??'');$user=(string)($_POST['username']??'');$ok=password_verify($pw,$admin['password_hash'])&&hash_equals($admin['username'],$user);
    $step=$ok?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),(string)($_POST['otp']??''),(int)$admin['last_step']):null;
-   if($step!==null){$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()===1){$_SESSION=[];session_regenerate_id(true);$_SESSION=['auth'=>true,'auth_fingerprint'=>authFingerprint($admin),'csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];header('Location: ./',true,303);exit;}}
-   $message='Accesso non riuscito. Verifica le credenziali e attendi un nuovo codice MFA.';
+   if($step!==null){$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()===1){$_SESSION=[];session_regenerate_id(true);$_SESSION=['auth'=>true,'auth_fingerprint'=>authFingerprint($admin),'csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];registerSession($pdo,$admin);auditEvent($pdo,'login','success');header('Location: ./',true,303);exit;}}
+   auditEvent($pdo,'login','failure');$message='Accesso non riuscito. Verifica le credenziali e attendi un nuovo codice MFA.';
   }else{$message='Richiesta non valida o attivazione scaduta.';}
  }
 }catch(Throwable $ex){$view='locked';http_response_code(503);$message='Configurazione non disponibile o tentativi temporaneamente limitati. Nessun dettaglio riservato viene mostrato.';}
 if($view==='login'&&($_SESSION['profile_notice']??false)){unset($_SESSION['profile_notice']);$message='Profilo aggiornato. Accedi nuovamente con le credenziali attuali.';}
-if($view==='dashboard'){if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);require __DIR__.'/dashboard-view.php';exit;}
+if($view==='dashboard'){if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);$securityEvents=[];$activeSessions=[];if(($_GET['section']??null)==='security'){$securityEvents=$pdo->query('SELECT created_at,event,outcome FROM fvp_security_audit ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT id,created_at,last_seen FROM fvp_security_sessions WHERE fingerprint=? ORDER BY last_seen DESC');$q->execute([authFingerprint($admin)]);$activeSessions=$q->fetchAll(PDO::FETCH_ASSOC);}require __DIR__.'/dashboard-view.php';exit;}
 ?>
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if(in_array($view,['enroll','reset_mfa'],true)):?><script defer src="./totp-qr-v1.js"></script><?php endif;?></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','master_proof'=>'Recupero straordinario','reset_mfa'=>'Recupero: nuovo Authenticator','reset_save'=>'Salva nuova Recovery Key','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
 <?php if($message!==''):?><p class="status"><?=e($message)?></p><?php endif;?>
