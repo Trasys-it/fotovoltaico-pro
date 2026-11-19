@@ -1,0 +1,31 @@
+name: Backend preflight staging
+on:
+  push:
+    branches: [feature/backend-preflight]
+permissions:
+  contents: read
+concurrency:
+  group: staging-homepage
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax check
+        run: php -l backend/preflight.php
+      - name: Deploy preflight only to protected staging
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_STAGING_PASSWORD }}
+        run: |
+          set -eu
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
+          status=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/preflight.php)
+          test "$status" = 401
+          curl --fail --silent --show-error --ssl-reqd --ftp-create-dirs --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file backend/preflight.php "ftp://$FTP_SERVER:21/backend/preflight.php"
+          status=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/preflight.php)
+          test "$status" = 401
