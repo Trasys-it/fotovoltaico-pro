@@ -23,6 +23,7 @@ function keyRead(string $dir):string{$p=$dir.'/app.key';if(!is_file($p)||!validP
 function seal(string $s,string $k):string{$n=random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);return base64_encode($n.sodium_crypto_secretbox($s,$n,$k));}
 function unseal(string $s,string $k):string{$v=base64_decode($s,true);if($v===false||strlen($v)<=24)throw new RuntimeException('crypto');$p=sodium_crypto_secretbox_open(substr($v,24),substr($v,0,24),$k);if($p===false)throw new RuntimeException('crypto');return $p;}
 function tokenValid(string $dir,string $input):bool{$p=$dir.'/activation.token';if(!is_file($p)||!validPrivate($p,0600)||filemtime($p)<time()-86400)return false;$token=trim(file_get_contents($p));return strlen($token)>=40&&strlen($token)<=128&&hash_equals($token,$input);}
+function authFingerprint(array $admin):string{return hash('sha256',json_encode([$admin['password_hash'],$admin['email'],$admin['totp_cipher']],JSON_THROW_ON_ERROR));}
 function recoveryDownload(string $username,string $key,string $master=''):never {
  header('Content-Type: text/plain; charset=UTF-8');
  header('Content-Disposition: attachment; filename="FotovoltaicoPro-Staging-Recovery.txt"');
@@ -48,6 +49,9 @@ try{
  $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_admin (id TINYINT PRIMARY KEY, username VARCHAR(64) NOT NULL, email VARCHAR(254) NOT NULL, password_hash VARCHAR(255) NOT NULL, totp_cipher TEXT NOT NULL, last_step BIGINT NOT NULL, recovery_hashes TEXT NOT NULL, master_hash VARCHAR(255) NOT NULL, CONSTRAINT fvp_single_admin CHECK (id=1)) ENGINE=InnoDB");
  $admin=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);
  $view=$admin?'login':(is_file($dir.'/activation.token')?'token':'locked');
+ if($admin&&($_SESSION['auth']??false)===true&&(!is_string($_SESSION['auth_fingerprint']??null)||!hash_equals(authFingerprint($admin),$_SESSION['auth_fingerprint']))){
+  $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];
+ }
  if($admin&&session_status()===PHP_SESSION_ACTIVE&&($_SESSION['auth']??false)===true){
   $hashes=json_decode($admin['recovery_hashes'],true,512,JSON_THROW_ON_ERROR);
   if(!is_array($hashes)||count($hashes)<1)throw new RuntimeException('recovery state');
@@ -62,9 +66,25 @@ try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
   if($act==='logout'){$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery'],true))throw new RuntimeException('action');
+  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email'],true))throw new RuntimeException('action');
   if(!in_array($act,['download','confirm_recovery'],true))limitAttempt($dir);
-  if($act==='rotate'&&$admin&&$view==='rotate'){
+  if(in_array($act,['change_password','change_email'],true)&&$admin&&$view==='dashboard'){
+   $current=$_POST['current_password']??null;$otp=$_POST['otp']??null;
+   $new=$_POST['new_password']??null;$email=$_POST['new_email']??null;
+   $valid=$act==='change_password'?(is_string($new)&&strlen($new)<=256&&mb_strlen($new)>=15&&$new===($_POST['confirm_password']??null)):(is_string($email)&&strlen($email)<=254&&filter_var($email,FILTER_VALIDATE_EMAIL)!==false&&$email!==$admin['email']);
+   $step=$valid&&is_string($current)&&strlen($current)<=256&&is_string($otp)&&password_verify($current,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
+   if($step===null){$message='Dati non validi oppure verifica password/MFA non riuscita. Attendi un nuovo codice.';}
+   else{
+    $hash=$act==='change_password'?password_hash($new,PASSWORD_ARGON2ID):$admin['password_hash'];
+    $nextEmail=$act==='change_email'?$email:$admin['email'];
+    $q=$pdo->prepare('UPDATE fvp_admin SET password_hash=?,email=?,last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY email=BINARY ? AND BINARY totp_cipher=BINARY ?');
+    $q->execute([$hash,$nextEmail,$step,$step,$admin['password_hash'],$admin['email'],$admin['totp_cipher']]);
+    if($q->rowCount()!==1)throw new RuntimeException('profile changed');
+    $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
+    $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time(),'profile_notice'=>true];
+    header('Location: ./',true,303);exit;
+   }
+  }elseif($act==='rotate'&&$admin&&$view==='rotate'){
    $pw=(string)($_POST['password']??'');
    $step=password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),(string)($_POST['otp']??''),(int)$admin['last_step']):null;
    if($step!==null){
@@ -103,17 +123,18 @@ try{
      $master=bin2hex(random_bytes(32));
      $q=$pdo->prepare('INSERT INTO fvp_admin (id,username,email,password_hash,totp_cipher,last_step,recovery_hashes,master_hash) VALUES (1,?,?,?,?,?,?,?)');
      $q->execute([$user,$email,password_hash($pw,PASSWORD_ARGON2ID),seal($secret,$key),$step,$encodedHashes,password_hash($master,PASSWORD_ARGON2ID)]);
-     @unlink($p);$_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));$_SESSION['started']=time();$_SESSION['seen']=time();$_SESSION['auth']=true;$_SESSION['recovery_pending']=['key'=>$code,'master'=>$master,'expected'=>$encodedHashes,'until'=>time()+600,'downloaded'=>false,'new'=>true];$view='recovery';$pending=$_SESSION['recovery_pending'];
+     @unlink($p);$_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));$_SESSION['started']=time();$_SESSION['seen']=time();$_SESSION['auth']=true;$fresh=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);$_SESSION['auth_fingerprint']=authFingerprint($fresh);$_SESSION['recovery_pending']=['key'=>$code,'master'=>$master,'expected'=>$encodedHashes,'until'=>time()+600,'downloaded'=>false,'new'=>true];$view='recovery';$pending=$_SESSION['recovery_pending'];
     }finally{flock($lock,LOCK_UN);fclose($lock);}
    }
   }elseif($act==='login'&&$admin&&$view==='login'){
    $pw=(string)($_POST['password']??'');$user=(string)($_POST['username']??'');$ok=password_verify($pw,$admin['password_hash'])&&hash_equals($admin['username'],$user);
    $step=$ok?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),(string)($_POST['otp']??''),(int)$admin['last_step']):null;
-   if($step!==null){$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<?');$q->execute([$step,$step]);if($q->rowCount()===1){$_SESSION=[];session_regenerate_id(true);$_SESSION=['auth'=>true,'csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];header('Location: ./',true,303);exit;}}
+   if($step!==null){$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<?');$q->execute([$step,$step]);if($q->rowCount()===1){$_SESSION=[];session_regenerate_id(true);$_SESSION=['auth'=>true,'auth_fingerprint'=>authFingerprint($admin),'csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];header('Location: ./',true,303);exit;}}
    $message='Accesso non riuscito. Verifica le credenziali e attendi un nuovo codice MFA.';
   }else{$message='Richiesta non valida o attivazione scaduta.';}
  }
 }catch(Throwable $ex){$view='locked';http_response_code(503);$message='Configurazione non disponibile o tentativi temporaneamente limitati. Nessun dettaglio riservato viene mostrato.';}
+if($view==='login'&&($_SESSION['profile_notice']??false)){unset($_SESSION['profile_notice']);$message='Profilo aggiornato. Accedi nuovamente con le credenziali attuali.';}
 if($view==='dashboard'){require __DIR__.'/dashboard-view.php';exit;}
 ?>
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if($view==='enroll'):?><script defer src="./totp-qr-v1.js"></script><?php endif;?></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
