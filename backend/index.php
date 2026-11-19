@@ -66,9 +66,37 @@ try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
   if($act==='logout'){$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email'],true))throw new RuntimeException('action');
-  if(!in_array($act,['download','confirm_recovery'],true))limitAttempt($dir);
-  if(in_array($act,['change_password','change_email'],true)&&$admin&&$view==='dashboard'){
+  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish'],true))throw new RuntimeException('action');
+  if(!in_array($act,['download','confirm_recovery','mfa_cancel'],true))limitAttempt($dir);
+  if($act==='mfa_cancel'&&$admin&&$view==='dashboard'){
+   unset($_SESSION['mfa_pending']);header('Location: ./?section=profile',true,303);exit;
+  }elseif($act==='mfa_begin'&&$admin&&$view==='dashboard'){
+   $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
+   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
+   if($step===null){$message='Verifica non riuscita. Attendi un nuovo codice Authenticator.';}
+   else{
+    $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');
+    $q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);
+    if($q->rowCount()!==1)throw new RuntimeException('mfa changed');
+    $_SESSION['mfa_pending']=['secret'=>bin2hex(random_bytes(20)),'until'=>time()+600,'fingerprint'=>authFingerprint($admin)];
+    header('Location: ./?section=profile',true,303);exit;
+   }
+  }elseif($act==='mfa_finish'&&$admin&&$view==='dashboard'){
+   $pendingMfa=$_SESSION['mfa_pending']??null;$otp=$_POST['new_otp']??null;
+   if(!is_array($pendingMfa)||($pendingMfa['until']??0)<time()||!hash_equals(authFingerprint($admin),$pendingMfa['fingerprint']??'')){unset($_SESSION['mfa_pending']);$message='Configurazione scaduta. Ripeti la verifica.';}
+   else{
+    $secret=hex2bin($pendingMfa['secret']);$step=is_string($otp)?otpStep($secret,$otp):null;
+    if($step===null){$message='Codice del nuovo Authenticator non valido.';}
+    else{
+     $q=$pdo->prepare('UPDATE fvp_admin SET totp_cipher=?,last_step=? WHERE id=1 AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');
+     $q->execute([seal($secret,keyRead($dir)),$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);
+     if($q->rowCount()!==1)throw new RuntimeException('mfa changed');
+     $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');
+     $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time(),'profile_notice'=>true];
+     header('Location: ./',true,303);exit;
+    }
+   }
+  }elseif(in_array($act,['change_password','change_email'],true)&&$admin&&$view==='dashboard'){
    $current=$_POST['current_password']??null;$otp=$_POST['otp']??null;
    $new=$_POST['new_password']??null;$email=$_POST['new_email']??null;
    $valid=$act==='change_password'?(is_string($new)&&strlen($new)<=256&&mb_strlen($new)>=15&&$new===($_POST['confirm_password']??null)):(is_string($email)&&strlen($email)<=254&&filter_var($email,FILTER_VALIDATE_EMAIL)!==false&&$email!==$admin['email']);
@@ -135,7 +163,7 @@ try{
  }
 }catch(Throwable $ex){$view='locked';http_response_code(503);$message='Configurazione non disponibile o tentativi temporaneamente limitati. Nessun dettaglio riservato viene mostrato.';}
 if($view==='login'&&($_SESSION['profile_notice']??false)){unset($_SESSION['profile_notice']);$message='Profilo aggiornato. Accedi nuovamente con le credenziali attuali.';}
-if($view==='dashboard'){require __DIR__.'/dashboard-view.php';exit;}
+if($view==='dashboard'){if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);require __DIR__.'/dashboard-view.php';exit;}
 ?>
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if($view==='enroll'):?><script defer src="./totp-qr-v1.js"></script><?php endif;?></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
 <?php if($message!==''):?><p class="status"><?=e($message)?></p><?php endif;?>
