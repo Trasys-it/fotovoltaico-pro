@@ -27,6 +27,7 @@ function staffAvailable(PDO $pdo):bool{
  try{staffSchema($pdo);return true;}catch(Throwable $e){error_log('TWC staff migration failure: '.get_class($e).' SQLSTATE '.preg_replace('/[^A-Za-z0-9]/','',(string)$e->getCode()).($e instanceof PDOException?' driver '.(int)($e->errorInfo[1]??0):''));return false;}
 }
 function staffManage(PDO $pdo,string $dir,array $actor,array $technical):void{
+ if(!roleAllows($actor['role_id'],'users.operational.manage')){http_response_code(403);exit;}
  if(!staffAvailable($pdo)){$_SESSION['staff_notice']='Gestione multiutente temporaneamente non disponibile.';header('Location: ./?section=users',true,303);exit;}
  if(!roleAllows($actor['role_id'],'users.operational.manage')){http_response_code(403);exit;}
  limitAttempt($dir);$pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
@@ -38,14 +39,21 @@ function staffManage(PDO $pdo,string $dir,array $actor,array $technical):void{
   $q=$pdo->prepare("SELECT id FROM fvp_pending_accounts WHERE id=? AND role_id='operational_admin' FOR UPDATE");$q->execute([$actor['id']]);if(!$q->fetchColumn())throw new RuntimeException('permission');
   $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$actor['id'],$step,$actor['password_hash'],$actor['totp_cipher']]);if($q->rowCount()!==1){$_SESSION['auth_error']=true;throw new RuntimeException('authentication');}
   $act=$_POST['action'];$id=0;
+  if($act==='staff_state'){
+   $target=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+   $role=$_POST['role']??null;$status=$_POST['status']??null;
+   if(!$target||!is_string($role)||!is_string($status)||($_POST['confirm']??null)!=='yes')throw new InvalidArgumentException('state');
+   staffStateChange($pdo,(int)$actor['id'],(int)$target,$role,$status);
+   $pdo->commit();$_SESSION['staff_notice']='Account aggiornato. Le precedenti sessioni e gli inviti sono invalidati.';auditEvent($pdo,'staff_state','success');$back();
+  }
   if($act==='staff_create'){
    [$user,$email,$role]=staffInput($_POST);
    if(strcasecmp($user,$technical['username'])===0)throw new InvalidArgumentException('username');
    $q=$pdo->prepare('INSERT INTO fvp_pending_accounts (username,email,role_id,created_at) VALUES (?,?,?,UTC_TIMESTAMP())');$q->execute([$user,$email,$role]);$id=(int)$pdo->lastInsertId();
   }else{
    $id=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if(!$id)throw new InvalidArgumentException('id');
-   $q=$pdo->prepare('SELECT p.id,p.email,p.role_id,a.activated_at FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id WHERE p.id=? FOR UPDATE');$q->execute([$id]);$target=$q->fetch(PDO::FETCH_ASSOC);
-   if(!$target||!ordinaryRole($target['role_id'])||!empty($target['activated_at']))throw new RuntimeException('target');
+   $q=$pdo->prepare('SELECT p.id,p.email,p.role_id,a.activated_at,COALESCE(s.status,\'active\') status FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id WHERE p.id=? FOR UPDATE');$q->execute([$id]);$target=$q->fetch(PDO::FETCH_ASSOC);
+   if(!$target||!ordinaryRole($target['role_id'])||!staffEnabled($target)||!empty($target['activated_at']))throw new RuntimeException('target');
    $email=$target['email'];
   }
   $host=(WEB_CORE_ENVIRONMENT==='production'?'':WEB_CORE_ENVIRONMENT.'.').WEB_CORE_DOMAIN;
