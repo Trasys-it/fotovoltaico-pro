@@ -101,17 +101,19 @@ try{
   if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test'],true))throw new RuntimeException('action');
   if(!in_array($act,['download','confirm_recovery','mfa_cancel','reset_download','reset_cancel','master_cancel'],true))limitAttempt($dir);
   if(in_array($act,['smtp_save','smtp_test'],true)&&$admin&&$view==='dashboard'){
-   $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
-   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
-   if($step===null){$message='Verifica password/MFA non riuscita.';auditEvent($pdo,$act,'failure');}
-   else{
-    $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()!==1)throw new RuntimeException('credentials changed');
-    try{
-     if($act==='smtp_save'){$input=[];foreach(['host','port','username','password','from','reply'] as $k)$input[$k]=$_POST['smtp_'.$k]??null;if($input['password']===''){$previous=smtpLoad($dir);$input['password']=$previous['password']??'';if($previous&&($input['host']!==$previous['host']||$input['username']!==$previous['username']))throw new InvalidArgumentException('new password required');}$validated=smtpValidate($input);smtpSave($dir,$validated);if(smtpLoad($dir)!==$validated)throw new RuntimeException('smtp config');$message='Configurazione SMTP salvata e riletta correttamente. Esegui un invio di prova con un nuovo codice MFA.';}
-     else{$smtp=smtpLoad($dir);if(!$smtp)throw new RuntimeException('smtp missing');smtpTest($smtp,$admin['email']);$message='Il server SMTP ha accettato il messaggio di prova. Verifica la casella amministratore.';}
-     auditEvent($pdo,$act,'success');
-    }catch(Throwable $ex){auditEvent($pdo,$act,'failure');$message=smtpSafeError($ex);}
-   }
+   $smtpDraft=[];$smtpSent=false;
+   try{
+    if($act==='smtp_save'){
+     $input=[];foreach(['host','port','username','password','from','reply'] as $k){$input[$k]=$_POST['smtp_'.$k]??null;if($k!=='password'&&is_string($input[$k])){$input[$k]=trim($input[$k]);$smtpDraft[$k]=substr($input[$k],0,254);}}
+     if($input['password']===''){$previous=smtpLoad($dir);$input['password']=$previous['password']??'';if($previous&&(strtolower((string)$input['host'])!==$previous['host']||$input['username']!==$previous['username']||$input['port']!==$previous['port']))throw new InvalidArgumentException('new password required');}
+     $validated=smtpValidate($input);
+     smtpTest($validated,$admin['email']);$smtpSent=true;
+     smtpSave($dir,$validated);
+     if(smtpLoad($dir)!==$validated)throw new RuntimeException('smtp config');
+     $smtpDraft=[];$message='Il server SMTP ha accettato il messaggio di prova. Configurazione salvata e riletta correttamente. Verifica la ricezione nella casella amministratore.';
+    }else{$smtp=smtpLoad($dir);if(!$smtp)throw new RuntimeException('smtp missing');smtpTest($smtp,$admin['email']);$message='Il server SMTP ha accettato il messaggio di prova. Verifica la ricezione nella casella amministratore.';}
+    auditEvent($pdo,$act,'success');
+   }catch(Throwable $ex){auditEvent($pdo,$act,'failure');$message=($smtpSent?'Test accettato, ma salvataggio non confermato. ':'Test o validazione non riusciti: nessuna nuova configurazione salvata. ').smtpSafeError($ex);}
   }elseif($act==='revoke_others'&&$admin&&$view==='dashboard'){
    $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
