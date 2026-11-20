@@ -33,7 +33,34 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)){$reset();$safe();}
   if($method==='POST'){
-   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(in_array($act,['operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel'],true)){
+    $notice='Configurazione annullata.';
+    if($act==='operational_mfa_cancel'){unset($_SESSION['op_mfa']);}
+    else{
+     limitAttempt($dir);
+     if($act==='operational_mfa_begin'){
+      $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
+      $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
+      $notice='Verifica password o MFA non riuscita.';
+      if($step!==null){
+       $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
+       if($q->rowCount()===1){$_SESSION['op_mfa']=['secret'=>bin2hex(random_bytes(20)),'until'=>time()+600,'fingerprint'=>operationalFingerprint($a)];$notice='Scansiona il nuovo QR Code. Il vecchio Authenticator resta valido fino alla conferma.';}
+      }
+     }else{
+      $pending=$_SESSION['op_mfa']??null;$otp=$_POST['new_otp']??null;
+      $notice='Codice non valido o configurazione scaduta.';
+      if(is_array($pending)&&$pending['until']>=time()&&hash_equals(operationalFingerprint($a),$pending['fingerprint'])&&is_string($otp)){
+       $step=otpStep(hex2bin($pending['secret']),$otp);
+       if($step!==null){
+        $q=$pdo->prepare('UPDATE fvp_operational_auth SET totp_cipher=?,last_step=? WHERE account_id=? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([seal(hex2bin($pending['secret']),keyRead($dir)),$step,$a['id'],$a['password_hash'],$a['totp_cipher']]);
+        if($q->rowCount()===1){auditEvent($pdo,'operational_mfa_change','success');$reset();$_SESSION['profile_notice']=true;$safe();}
+       }
+      }else{unset($_SESSION['op_mfa']);}
+     }
+    }
+    $_SESSION['op_notice']=$notice;header('Location: ./?section=profile',true,303);exit;
+   }
    if($act==='operational_password'){
     limitAttempt($dir);$pw=$_POST['current_password']??null;$new=$_POST['new_password']??null;$otp=$_POST['otp']??null;
     $step=is_string($pw)&&strlen($pw)<=256&&is_string($new)&&strlen($new)<=256&&mb_strlen($new)>=15&&$new===($_POST['confirm_password']??null)&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
@@ -44,6 +71,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   }
   $section=$_GET['section']??'home';
   if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile'],true)||!roleAllows($a['role_id'],backendSectionPermission($section)??'')){http_response_code(403);exit('Sezione non autorizzata.');}
+  if(isset($_SESSION['op_mfa'])&&($_SESSION['op_mfa']['until']??0)<time())unset($_SESSION['op_mfa']);
   require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
