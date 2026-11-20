@@ -32,6 +32,7 @@ jobs:
         run: |
           php -l backend/i18n.php
           php tests/i18n.php
+          php tests/login-render.php
           php -l backend/index.php
           php -l backend/rbac-core.php
           php tests/rbac.php
