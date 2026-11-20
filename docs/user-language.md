@@ -1,0 +1,1 @@
+Authenticated per-identity setting auto/it/en, default browser. Separate technical and operational identity namespaces; current account only; CSRF protected. No change to public website locale. Additive table, read failure falls back to browser without blocking login. Translation coverage remains incomplete. Staging only.
