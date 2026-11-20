@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-credentials-0232]
+    branches: [feature/backend-user-directory-0233]
 permissions:
   contents: read
 concurrency:
