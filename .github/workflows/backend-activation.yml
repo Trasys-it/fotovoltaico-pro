@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [fix/backend-startup-023101]
+    branches: [fix/backend-staff-023101]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,22 @@ concurrency:
 jobs:
   preview:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
+    services:
+      mysql:
+        image: mysql:8.0.46
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          MYSQL_DATABASE: twc_ci
+          MYSQL_USER: twc_ci
+          MYSQL_PASSWORD: ci-only-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
     steps:
       - uses: actions/checkout@v4
       - name: Syntax and host guard
@@ -31,6 +46,8 @@ jobs:
           php -l backend/authenticator-label.php
           php -l backend/auth-feedback.php
           php -l backend/staff-recovery.php
+          php -l backend/staff-management.php
+          php tests/staff-management.php
           php -l backend/staff-recovery-view.php
           php tests/auth-feedback.php
           php tests/authenticator-label.php
@@ -52,6 +69,10 @@ jobs:
           grep -Eq "Prima configurazione|Servizio non disponibile" /tmp/fvp-locked.html
           grep -Eq "registrazione amministrativa è bloccata|Non ripetere la configurazione iniziale" /tmp/fvp-locked.html
           grep -q "</html>" /tmp/fvp-locked.html
+      - name: MySQL 8 integration gate
+        run: |
+          php -m | grep -i pdo_mysql
+          php tests/staff-mysql.php
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -84,7 +105,7 @@ jobs:
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
-          for file in smtp-core.php rbac-core.php account-provision.php account-invite.php authenticator-label.php auth-feedback.php staff-recovery.php staff-recovery-view.php auth-feedback-v1.css auth-feedback-v1.js operational-auth.php activation-view.php activation-error.php operational-view.php invite-notice-v02381.js webcore-ui-v100.css webcore-ui-v100.js dashboard-view.php totp-qr-v1.js index.php; do
+          for file in smtp-core.php rbac-core.php account-provision.php account-invite.php authenticator-label.php auth-feedback.php staff-recovery.php staff-management.php staff-recovery-view.php auth-feedback-v1.css auth-feedback-v1.js operational-auth.php activation-view.php activation-error.php operational-view.php invite-notice-v02381.js webcore-ui-v100.css webcore-ui-v100.js dashboard-view.php totp-qr-v1.js index.php; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$file" "ftp://$FTP_SERVER:21/backend/$file"
           done
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
