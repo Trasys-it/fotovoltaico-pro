@@ -1,0 +1,1 @@
+Emergency code rollback to last known working 0.2.3.9. No destructive database rollback; no credential reset. Multiuser migration disabled pending exact SQL diagnostics. Startup errors distinguish unavailable service from initial setup. CI FTPS verifies protected endpoint only; authenticated browser test required.

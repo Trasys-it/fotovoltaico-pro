@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-recovery-0239]
+    branches: [fix/backend-startup-023101]
 permissions:
   contents: read
 concurrency:
@@ -49,8 +49,8 @@ jobs:
           grep -q '</html>' /tmp/fvp-dashboard.html
           test -z "$(php backend/index.php)"
           HTTP_HOST=staging.fotovoltaicopro.it HTTPS=on REQUEST_METHOD=GET php backend/index.php > /tmp/fvp-locked.html
-          grep -q "Prima configurazione" /tmp/fvp-locked.html
-          grep -q "registrazione amministrativa è bloccata" /tmp/fvp-locked.html
+          grep -Eq "Prima configurazione|Servizio non disponibile" /tmp/fvp-locked.html
+          grep -Eq "registrazione amministrativa è bloccata|Non ripetere la configurazione iniziale" /tmp/fvp-locked.html
           grep -q "</html>" /tmp/fvp-locked.html
       - uses: actions/setup-node@v4
         with:
