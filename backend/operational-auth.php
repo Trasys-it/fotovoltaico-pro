@@ -45,14 +45,14 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
      if($act==='operational_mfa_begin'){
       $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
       $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
-      $notice='Verifica password o MFA non riuscita.';
+      $notice='Autenticazione errata.';$_SESSION['auth_error']=true;
       if($step!==null){
        $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
-       if($q->rowCount()===1){$_SESSION['op_mfa']=['secret'=>bin2hex(random_bytes(20)),'until'=>time()+600,'fingerprint'=>operationalFingerprint($a)];$notice='Scansiona il nuovo QR Code. Il vecchio Authenticator resta valido fino alla conferma.';}
+       if($q->rowCount()===1){$_SESSION['op_mfa']=['secret'=>bin2hex(random_bytes(20)),'until'=>time()+600,'fingerprint'=>operationalFingerprint($a)];unset($_SESSION['auth_error']);$notice='Scansiona il nuovo QR Code. Il vecchio Authenticator resta valido fino alla conferma.';}
       }
      }else{
       $pending=$_SESSION['op_mfa']??null;$otp=$_POST['new_otp']??null;
-      $notice='Codice non valido o configurazione scaduta.';
+      $notice='Autenticazione errata o configurazione scaduta.';$_SESSION['auth_error']=true;
       if(is_array($pending)&&$pending['until']>=time()&&hash_equals(operationalFingerprint($a),$pending['fingerprint'])&&is_string($otp)){
        $step=otpStep(hex2bin($pending['secret']),$otp);
        if($step!==null){
@@ -68,7 +68,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
     limitAttempt($dir);$pw=$_POST['current_password']??null;$new=$_POST['new_password']??null;$otp=$_POST['otp']??null;
     $step=is_string($pw)&&strlen($pw)<=256&&is_string($new)&&strlen($new)<=256&&mb_strlen($new)>=15&&$new===($_POST['confirm_password']??null)&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
     if($step!==null){$q=$pdo->prepare('UPDATE fvp_operational_auth SET password_hash=?,last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([password_hash($new,PASSWORD_ARGON2ID),$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);if($q->rowCount()===1){auditEvent($pdo,'operational_password','success');$reset();$_SESSION['profile_notice']=true;$safe();}}
-    auditEvent($pdo,'operational_password','failure');$_SESSION['op_notice']='Dati non validi o codice MFA gia utilizzato.';header('Location: ./?section=profile',true,303);exit;
+    auditEvent($pdo,'operational_password','failure');$_SESSION['auth_error']=true;$_SESSION['op_notice']='Autenticazione errata.';header('Location: ./?section=profile',true,303);exit;
    }
    $reset();$safe();
   }
@@ -78,6 +78,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $a['nickname']=nicknameRead($pdo,'operational',(int)$a['id']);require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
+ if(!isset($_SESSION['activation']))staffRecoveryDispatch($pdo,$dir,$admin,$reset,$safe);
  $pending=$_SESSION['activation']??null;
  if(is_array($pending)){
   $a=invitationLookup($pdo,$pending['hash']);
@@ -91,7 +92,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
     $step=is_string($otp)?otpStep(hex2bin($pending['secret']),$otp):null;
     if(is_string($pw)&&strlen($pw)<=256&&mb_strlen($pw)>=15&&$pw===($_POST['confirm_password']??null)&&$step!==null){
      $_SESSION['activation']['password_hash']=password_hash($pw,PASSWORD_ARGON2ID);$_SESSION['activation']['step']=$step;$_SESSION['activation']['key']=bin2hex(random_bytes(32));$safe();
-    }$message='Password o codice Authenticator non validi.';
+    }$_SESSION['auth_error']=true;$message='Autenticazione errata.';
    }elseif($act==='activation_download'&&isset($pending['key'])){
     $_SESSION['activation']['downloaded']=true;header('Content-Type: text/plain; charset=UTF-8');header('Content-Disposition: attachment; filename="Recovery-Key.txt"');echo "Utente: ".$a['username']."\nRecovery Key: ".$pending['key']."\nConservare offline.";exit;
    }elseif($act==='activation_commit'&&isset($pending['key'])&&($pending['downloaded']??false)&&($_POST['saved']??null)==='yes'){
@@ -117,6 +118,6 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
    $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
    if($q->rowCount()===1){$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);auditEvent($pdo,'operational_login','success');$safe();}
   }
-  auditEvent($pdo,'operational_login','failure');$_SESSION['activation_error']='Accesso non riuscito. Verifica le credenziali e usa un nuovo codice MFA.';$safe();
+  auditEvent($pdo,'operational_login','failure');$_SESSION['auth_error']=true;$_SESSION['activation_error']='Autenticazione errata.';$safe();
  }
 }
