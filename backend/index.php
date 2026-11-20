@@ -18,6 +18,7 @@ require __DIR__.'/operational-auth.php';
 require __DIR__.'/authenticator-label.php';
 require __DIR__.'/auth-feedback.php';
 require __DIR__.'/staff-recovery.php';
+require __DIR__.'/staff-management.php';
 const WEB_CORE_DOMAIN='fotovoltaicopro.it';
 const WEB_CORE_ENVIRONMENT='staging';
 $activationBase='https://staging.fotovoltaicopro.it/backend/';
@@ -128,7 +129,7 @@ try{
     try{
      $pdo->beginTransaction();
      $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()!==1)throw new RuntimeException('credentials changed');
-     $q=$pdo->prepare('SELECT id,username,email FROM fvp_pending_accounts WHERE id=? FOR UPDATE');$q->execute([$id]);$account=$q->fetch(PDO::FETCH_ASSOC);if(!$account||operationalFind($pdo,$id))throw new RuntimeException('account missing or active');
+     $q=$pdo->prepare("SELECT id,username,email FROM fvp_pending_accounts WHERE id=? AND role_id='operational_admin' FOR UPDATE");$q->execute([$id]);$account=$q->fetch(PDO::FETCH_ASSOC);if(!$account||operationalFind($pdo,$id))throw new RuntimeException('account missing or active');
      if(in_array($act,['invite_save','invite_save_send'],true))invitationEdit($pdo,$admin,$id,['username'=>$_POST['new_username']??null,'email'=>$_POST['new_email']??null,'role'=>'operational_admin']);
      if($act==='invite_revoke'){$q=$pdo->prepare('DELETE FROM fvp_account_invites WHERE account_id=?');$q->execute([$id]);}
      if(in_array($act,['invite_send','invite_save_send'],true)){
@@ -362,5 +363,5 @@ if($view==='dashboard'){$backendRole=legacyBackendRole($admin);$requestedSection
 <?php elseif($view==='reset_save'):?><p><?php if(!empty($reset['password_only'])):?>Scarica la nuova Recovery Key. La password precedente e la vecchia Recovery Key saranno sostituite alla conferma. Authenticator e Master Recovery Key restano invariati.<?php elseif(!empty($reset['master_mode'])):?>Scarica entrambe le nuove chiavi. Alla conferma verranno sostituite password, MFA e chiavi precedenti.<?php else:?>Scarica la nuova Recovery Key. Conserva la Master Recovery Key originale. Solo dopo la conferma le vecchie credenziali MFA e di recupero saranno invalidate.<?php endif;?></p><?php formStart();action('reset_download','Scarica nuova Recovery Key');formStart();?><label><input type="checkbox" name="saved" value="yes" required> Confermo di aver salvato la nuova chiave.</label><?php action('reset_commit','Conferma recupero');formStart();action('reset_cancel','Annulla');?>
 <?php elseif($view==='login'):formStart();field('username','Nome utente','text','username');field('password','Password','password','current-password');field('otp','Codice Authenticator');action('login','Accedi');?><details><summary>Hai dimenticato la password?</summary><p>Usa la Recovery Key e un codice del tuo Authenticator. La nuova password deve avere almeno 15 caratteri.</p><?php formStart();field('username','Nome utente','text','username');field('recovery_key','Recovery Key','password');field('otp','Codice Authenticator','text','one-time-code');field('new_password','Nuova password','password','new-password');field('confirm_password','Conferma nuova password','password','new-password');action('password_reset_begin','Recupera password');?></details><details><summary>Non hai più accesso ad Authenticator?</summary><p>Recupera MFA con password e Recovery Key.</p><?php formStart();field('username','Nome utente','text','username');field('password','Password','password','current-password');field('recovery_key','Recovery Key','password');action('reset_begin','Recupera accesso');?></details><details><summary>Hai perso anche password e Recovery Key?</summary><p>Recupero straordinario con Master Recovery Key e accesso a cPanel.</p><?php formStart();action('master_begin','Avvia recupero straordinario');?></details><p><a href="./recovery-guide.php">Guida al recupero straordinario</a></p>
 <?php elseif($view==='dashboard'):?><p class="status">Accesso verificato con MFA · staging</p><p>SEO, analytics, SMTP, editor e backup: moduli non ancora attivi.</p><?php formStart();action('logout','Esci');?>
-<?php else:?><p>La registrazione amministrativa è bloccata. Predisporre il token privato monouso tramite cPanel.</p><?php endif;?>
+<?php elseif($view==='unavailable'):?><p>Non ripetere la configurazione iniziale. Riprova più tardi.</p><?php else:?><p>La registrazione amministrativa è bloccata. Predisporre il token privato monouso tramite cPanel.</p><?php endif;?>
 </article></main><footer>Trasys S.r.l. · Fotovoltaico Pro</footer></body></html>
