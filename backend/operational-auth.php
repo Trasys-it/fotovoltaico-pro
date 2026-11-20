@@ -4,14 +4,14 @@ function operationalSchema(PDO $pdo):void{
  $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_operational_auth (account_id BIGINT UNSIGNED PRIMARY KEY,password_hash VARCHAR(255) NOT NULL,totp_cipher TEXT NOT NULL,last_step BIGINT NOT NULL,recovery_hash VARCHAR(255) NOT NULL,activated_at DATETIME NOT NULL,FOREIGN KEY(account_id) REFERENCES fvp_pending_accounts(id) ON DELETE CASCADE) ENGINE=InnoDB");
 }
 function invitationLookup(PDO $pdo,string $hash,bool $lock=false):?array{
- $q=$pdo->prepare("SELECT p.id,p.username,p.email,p.role_id FROM fvp_pending_accounts p JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_operational_auth a ON a.account_id=p.id WHERE i.token_hash=? AND i.delivery='accepted' AND i.expires_at>UTC_TIMESTAMP() AND a.account_id IS NULL".($lock?' FOR UPDATE':''));
+ $q=$pdo->prepare("SELECT p.id,p.username,p.email,p.role_id FROM fvp_pending_accounts p JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id WHERE COALESCE(s.status,'active')='active' AND i.token_hash=? AND i.delivery='accepted' AND i.expires_at>UTC_TIMESTAMP() AND a.account_id IS NULL".($lock?' FOR UPDATE':''));
  $q->execute([$hash]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
 }
 function operationalFind(PDO $pdo,int $id):?array{
- $q=$pdo->prepare('SELECT p.id,p.username,p.email,p.role_id,a.password_hash,a.totp_cipher,a.last_step,a.recovery_hash FROM fvp_pending_accounts p JOIN fvp_operational_auth a ON a.account_id=p.id WHERE p.id=?');$q->execute([$id]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
+ $q=$pdo->prepare("SELECT p.id,p.username,p.email,p.role_id,a.password_hash,a.totp_cipher,a.last_step,a.recovery_hash,COALESCE(s.status,'active') status,COALESCE(s.generation,0) generation FROM fvp_pending_accounts p JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id WHERE p.id=?");$q->execute([$id]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
 }
-function operationalFingerprint(array $a):string{return hash('sha256',json_encode([$a['id'],$a['username'],$a['email'],$a['role_id'],$a['password_hash'],$a['totp_cipher'],$a['recovery_hash']],JSON_THROW_ON_ERROR));}
-function operationalSessionValid(array $a,array $s):bool{return ($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))&&is_string($s['operational_fingerprint']??null)&&hash_equals(operationalFingerprint($a),$s['operational_fingerprint']);}
+function operationalFingerprint(array $a):string{return hash('sha256',json_encode([$a['id'],$a['username'],$a['email'],$a['role_id'],$a['password_hash'],$a['totp_cipher'],$a['recovery_hash'],(int)($a['generation']??0)],JSON_THROW_ON_ERROR));}
+function operationalSessionValid(array $a,array $s):bool{return staffEnabled($a)&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))&&is_string($s['operational_fingerprint']??null)&&hash_equals(operationalFingerprint($a),$s['operational_fingerprint']);}
 function activationFormStart():void{echo '<form method="post" action="./"><input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">';}
 function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  $method=$_SERVER['REQUEST_METHOD']??'GET';$act=$_POST['action']??null;
@@ -33,8 +33,8 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)){$reset();$safe();}
   if($method==='POST'){
-   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
-   if(in_array($act,['staff_create','staff_resend'],true))staffManage($pdo,$dir,$a,$admin);
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend','staff_state'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(in_array($act,['staff_create','staff_resend','staff_state'],true))staffManage($pdo,$dir,$a,$admin);
    if($act==='operational_nickname'){
     try{$nickname=nicknameInput($_POST['nickname']??null);nicknameSave($pdo,'operational',(int)$a['id'],$nickname);unset($_SESSION['op_mfa']);auditEvent($pdo,'operational_nickname','success');$_SESSION['op_notice']='Nickname aggiornato.';}catch(InvalidArgumentException $ex){$_SESSION['op_notice']='Nickname non valido: massimo 24 caratteri, lettere, numeri, spazi, punto, trattino o underscore.';}header('Location: ./?section=profile',true,303);exit;
    }
@@ -76,7 +76,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $section=$_GET['section']??'home';
   if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile','users'],true)||!roleAllows($a['role_id'],backendSectionPermission($section)??'')){http_response_code(403);exit('Sezione non autorizzata.');}
   if(isset($_SESSION['op_mfa'])&&($_SESSION['op_mfa']['until']??0)<time())unset($_SESSION['op_mfa']);
-  $staffRows=[];$staffReady=false;if($section==='users'&&($staffReady=staffAvailable($pdo)))$staffRows=$pdo->query("SELECT p.id,p.username,p.email,p.role_id,a.activated_at,i.delivery,i.expires_at FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_account_invites i ON i.account_id=p.id WHERE p.role_id<>'operational_admin' ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
+  $staffRows=[];$staffReady=false;if($section==='users'&&($staffReady=staffAvailable($pdo)))$staffRows=$pdo->query("SELECT p.id,p.username,p.email,p.role_id,a.activated_at,i.delivery,i.expires_at,COALESCE(s.status,'active') status FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id WHERE p.role_id<>'operational_admin' ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
   $a['nickname']=nicknameRead($pdo,'operational',(int)$a['id']);require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
@@ -116,7 +116,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   if(!$a)return;
   limitAttempt($dir);$pw=$_POST['password']??null;$otp=$_POST['otp']??null;
   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
-  if($step!==null&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))){
+  if($step!==null&&staffEnabled($a)&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))){
    $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
    if($q->rowCount()===1){$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);auditEvent($pdo,'operational_login','success');$safe();}
   }
