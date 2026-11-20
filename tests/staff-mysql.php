@@ -33,3 +33,12 @@ $user=operationalFind($pdo,$eid);if(staffSessionCheck($pdo,$user,$sid)||staffSes
 $pdo->beginTransaction();$blocked=false;try{staffRevokeTarget($pdo,$id,$id);}catch(RuntimeException $e){$blocked=true;}finally{$pdo->rollBack();}if(!$blocked)throw new RuntimeException('protected revocation');
 $s=staffSessionRegister($pdo,$user);$pdo->prepare("UPDATE fvp_staff_sessions SET last_seen=UTC_TIMESTAMP()-INTERVAL 16 MINUTE WHERE id=?")->execute([$s]);if(staffSessionCheck($pdo,$user,$s))throw new RuntimeException('expiry');
 echo "Staff registry, expiry and revocation passed\n";
+
+require __DIR__.'/../backend/authenticator-label.php';require __DIR__.'/../backend/staff-profile.php';nicknameSchema($pdo);staffProfileSchema($pdo);
+$q=$pdo->prepare("INSERT INTO fvp_pending_accounts (username,email,role_id,created_at) VALUES (?,?,?,UTC_TIMESTAMP())");$q->execute(['pending.edit','pending@example.test','editor']);$pid=(int)$pdo->lastInsertId();
+$pdo->beginTransaction();staffPendingChange($pdo,$id,$pid,'staff_edit',['username'=>'pending.corrected','email'=>'corrected@example.test','role'=>'editor','first_name'=>'Test','last_name'=>'User','nickname'=>'Alex'],'tech');$pdo->commit();
+if(nicknameRead($pdo,'operational',$pid)!=='Alex')throw new RuntimeException('nickname');
+$pdo->beginTransaction();staffPendingChange($pdo,$id,$pid,'staff_delete',[],'tech');$pdo->commit();
+if(nicknameRead($pdo,'operational',$pid)!=='')throw new RuntimeException('nickname orphan');
+$pdo->beginTransaction();$blocked=false;try{staffPendingChange($pdo,$id,$eid,'staff_delete',[],'tech');}catch(RuntimeException $e){$blocked=true;}finally{$pdo->rollBack();}if(!$blocked)throw new RuntimeException('active delete');
+echo "Pending profile and deletion protections passed\n";

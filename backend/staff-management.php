@@ -39,6 +39,13 @@ function staffManage(PDO $pdo,string $dir,array $actor,array $technical):void{
   $q=$pdo->prepare("SELECT id FROM fvp_pending_accounts WHERE id=? AND role_id='operational_admin' FOR UPDATE");$q->execute([$actor['id']]);if(!$q->fetchColumn())throw new RuntimeException('permission');
   $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$actor['id'],$step,$actor['password_hash'],$actor['totp_cipher']]);if($q->rowCount()!==1){$_SESSION['auth_error']=true;throw new RuntimeException('authentication');}
   $act=$_POST['action'];$id=0;
+  if(in_array($act,['staff_edit','staff_delete','staff_cancel_invite'],true)){
+   $target=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+   if(!$target||($_POST['confirm']??null)!=='yes')throw new InvalidArgumentException('confirmation');
+   staffPendingChange($pdo,(int)$actor['id'],(int)$target,$act,$_POST,$technical['username']);$pdo->commit();
+   $title=match($act){'staff_edit'=>'Utente aggiornato','staff_delete'=>'Utente eliminato',default=>'Invito annullato'};
+   staffNotice($title,$act==='staff_delete'?'Account non attivato eliminato.':'L’invito precedente non è più valido. Puoi inviare un nuovo invito.',true);auditEvent($pdo,$act,'success');$back();
+  }
   if($act==='staff_revoke'){
    $target=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
    if(!$target||($_POST['confirm']??null)!=='yes')throw new InvalidArgumentException('revoke');
@@ -52,9 +59,9 @@ function staffManage(PDO $pdo,string $dir,array $actor,array $technical):void{
    $pdo->commit();$_SESSION['staff_notice']='Account aggiornato. Le precedenti sessioni e gli inviti sono invalidati.';auditEvent($pdo,'staff_state','success');$back();
   }
   if($act==='staff_create'){
-   [$user,$email,$role]=staffInput($_POST);
+   [$user,$email,$role]=staffInput($_POST);$profile=staffProfileInput($_POST);
    if(strcasecmp($user,$technical['username'])===0)throw new InvalidArgumentException('username');
-   $q=$pdo->prepare('INSERT INTO fvp_pending_accounts (username,email,role_id,created_at) VALUES (?,?,?,UTC_TIMESTAMP())');$q->execute([$user,$email,$role]);$id=(int)$pdo->lastInsertId();
+   $q=$pdo->prepare('INSERT INTO fvp_pending_accounts (username,email,role_id,created_at) VALUES (?,?,?,UTC_TIMESTAMP())');$q->execute([$user,$email,$role]);$id=(int)$pdo->lastInsertId();staffProfileSave($pdo,$id,$profile);
   }else{
    $id=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if(!$id)throw new InvalidArgumentException('id');
    $q=$pdo->prepare('SELECT p.id,p.email,p.role_id,a.activated_at,COALESCE(s.status,\'active\') status FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id WHERE p.id=? FOR UPDATE');$q->execute([$id]);$target=$q->fetch(PDO::FETCH_ASSOC);
@@ -63,11 +70,11 @@ function staffManage(PDO $pdo,string $dir,array $actor,array $technical):void{
   }
   $host=(WEB_CORE_ENVIRONMENT==='production'?'':WEB_CORE_ENVIRONMENT.'.').WEB_CORE_DOMAIN;
   $url=invitationIssue($pdo,$id,$email,'https://'.$host.'/backend/');$pdo->commit();
- }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();$_SESSION['staff_notice']='Operazione non riuscita. Verifica i dati e usa un codice MFA non ancora utilizzato.';auditEvent($pdo,'staff_provision','failure');$back();}
+ }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();if($ex instanceof PDOException&&($ex->errorInfo[1]??0)==1062)staffNotice('Username già esistente','Scegli un altro username.',false);else staffNotice('Operazione non riuscita','Verifica i dati e usa un codice MFA non ancora utilizzato.',false);auditEvent($pdo,'staff_provision','failure');$back();}
  $delivery='failed';
  try{$cfg=smtpLoad($dir);if(!$cfg)throw new RuntimeException('smtp missing');smtpSendText($cfg,$email,'Attivazione account', "Invito personale valido 24 ore.\n".$url."\nNon inoltrare il messaggio.");$delivery='accepted';}catch(Throwable $ex){}
  $q=$pdo->prepare("UPDATE fvp_account_invites SET delivery=?,expires_at=IF(?='accepted',expires_at,UTC_TIMESTAMP()) WHERE account_id=? AND token_hash=?");$q->execute([$delivery,$delivery,$id,hash('sha256',substr($url,-64))]);
  $_SESSION['staff_notice']=$delivery==='accepted'?'Invito accettato dal server SMTP.':'Account registrato, invio non riuscito. Puoi reinviare l’invito.';
- $_SESSION['invite_notice']=['success'=>$delivery==='accepted','message'=>$_SESSION['staff_notice']];
+ staffNotice($act==='staff_create'?($delivery==='accepted'?'Utente creato, invito inviato':'Utente creato, invio invito non riuscito'):($delivery==='accepted'?'Invito inviato':'Invio invito non riuscito'),$_SESSION['staff_notice'],$delivery==='accepted');
  auditEvent($pdo,'staff_provision',$delivery==='accepted'?'success':'failure');$back();
 }
