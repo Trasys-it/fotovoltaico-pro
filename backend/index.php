@@ -18,6 +18,7 @@ require __DIR__.'/operational-auth.php';
 require __DIR__.'/authenticator-label.php';
 require __DIR__.'/auth-feedback.php';
 require __DIR__.'/staff-recovery.php';
+require __DIR__.'/staff-management.php';
 const WEB_CORE_DOMAIN='fotovoltaicopro.it';
 const WEB_CORE_ENVIRONMENT='staging';
 $activationBase='https://staging.fotovoltaicopro.it/backend/';
@@ -79,6 +80,7 @@ try{
  $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_admin_profile (admin_id TINYINT PRIMARY KEY,first_name VARCHAR(100) NOT NULL DEFAULT '',last_name VARCHAR(100) NOT NULL DEFAULT '',phone VARCHAR(40) NOT NULL DEFAULT '',updated_at DATETIME NOT NULL, FOREIGN KEY(admin_id) REFERENCES fvp_admin(id)) ENGINE=InnoDB");
  pendingAccountSchema($pdo);invitationSchema($pdo);operationalSchema($pdo);
  $admin=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);
+ staffSchema($pdo);
  nicknameSchema($pdo);
  if($admin){$admin['nickname']=nicknameRead($pdo,'technical',1);operationalDispatch($pdo,$dir,$admin);}
  $view=$admin?'login':(is_file($dir.'/activation.token')?'token':'locked');
@@ -128,7 +130,7 @@ try{
     try{
      $pdo->beginTransaction();
      $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()!==1)throw new RuntimeException('credentials changed');
-     $q=$pdo->prepare('SELECT id,username,email FROM fvp_pending_accounts WHERE id=? FOR UPDATE');$q->execute([$id]);$account=$q->fetch(PDO::FETCH_ASSOC);if(!$account||operationalFind($pdo,$id))throw new RuntimeException('account missing or active');
+     $q=$pdo->prepare("SELECT id,username,email FROM fvp_pending_accounts WHERE id=? AND role_id='operational_admin' FOR UPDATE");$q->execute([$id]);$account=$q->fetch(PDO::FETCH_ASSOC);if(!$account||operationalFind($pdo,$id))throw new RuntimeException('account missing or active');
      if(in_array($act,['invite_save','invite_save_send'],true))invitationEdit($pdo,$admin,$id,['username'=>$_POST['new_username']??null,'email'=>$_POST['new_email']??null,'role'=>'operational_admin']);
      if($act==='invite_revoke'){$q=$pdo->prepare('DELETE FROM fvp_account_invites WHERE account_id=?');$q->execute([$id]);}
      if(in_array($act,['invite_send','invite_save_send'],true)){
