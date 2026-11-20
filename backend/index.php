@@ -104,7 +104,7 @@ try{
   if($act==='admin_profile_save'&&$admin&&$view==='dashboard'){
    $fields=[];$valid=true;
    foreach(['first_name'=>100,'last_name'=>100,'phone'=>40] as $k=>$max){$val=$_POST[$k]??null;if(!is_string($val)||!mb_check_encoding($val,'UTF-8')||mb_strlen($val)>$max||preg_match('/[\x00-\x1f\x7f]/',$val)){$valid=false;break;}$fields[$k]=trim($val);}
-   if($valid){$q=$pdo->prepare('INSERT INTO fvp_admin_profile (admin_id,first_name,last_name,phone,updated_at) VALUES (1,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE first_name=?,last_name=?,phone=?,updated_at=UTC_TIMESTAMP()');$q->execute([$fields['first_name'],$fields['last_name'],$fields['phone'],$fields['first_name'],$fields['last_name'],$fields['phone']]);auditEvent($pdo,'admin_profile_save','success');$_SESSION['users_notice']='Anagrafica aggiornata.';header('Location: ./?section=users',true,303);exit;}
+   if($valid){$q=$pdo->prepare('INSERT INTO fvp_admin_profile (admin_id,first_name,last_name,phone,updated_at) VALUES (1,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE first_name=?,last_name=?,phone=?,updated_at=UTC_TIMESTAMP()');$q->execute([$fields['first_name'],$fields['last_name'],$fields['phone'],$fields['first_name'],$fields['last_name'],$fields['phone']]);auditEvent($pdo,'admin_profile_save','success');$_SESSION['users_notice']='Anagrafica aggiornata.';header('Location: ./?section=users&edit=admin',true,303);exit;}
    auditEvent($pdo,'admin_profile_save','failure');$message='Dati anagrafici non validi.';
   }elseif(in_array($act,['smtp_save','smtp_test'],true)&&$admin&&$view==='dashboard'){
    $smtpDraft=[];$smtpSent=false;
@@ -201,7 +201,7 @@ try{
     header('Location: ./',true,303);exit;
    }
   }elseif($act==='mfa_cancel'&&$admin&&$view==='dashboard'){
-   unset($_SESSION['mfa_pending']);header('Location: ./?section=users',true,303);exit;
+   unset($_SESSION['mfa_pending']);header('Location: ./?section=users&edit=admin',true,303);exit;
   }elseif($act==='mfa_begin'&&$admin&&$view==='dashboard'){
    $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
@@ -211,7 +211,7 @@ try{
     $q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);
     if($q->rowCount()!==1)throw new RuntimeException('mfa changed');
     $_SESSION['mfa_pending']=['secret'=>bin2hex(random_bytes(20)),'until'=>time()+600,'fingerprint'=>authFingerprint($admin)];
-    header('Location: ./?section=users',true,303);exit;
+    header('Location: ./?section=users&edit=admin',true,303);exit;
    }
   }elseif($act==='mfa_finish'&&$admin&&$view==='dashboard'){
    $pendingMfa=$_SESSION['mfa_pending']??null;$otp=$_POST['new_otp']??null;
