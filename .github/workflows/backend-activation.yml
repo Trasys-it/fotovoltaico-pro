@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-account-provision-0235]
+    branches: [feature/backend-invites-0236]
 permissions:
   contents: read
 concurrency:
@@ -20,6 +20,8 @@ jobs:
           php tests/rbac.php
           php -l backend/account-provision.php
           php tests/account-provision.php
+          php -l backend/account-invite.php
+          php tests/account-invite.php
           php -l backend/smtp-core.php
           php tests/smtp.php
           php -l backend/recovery-guide.php
@@ -70,7 +72,7 @@ jobs:
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
-          for file in rbac-core.php account-provision.php dashboard-view.php index.php; do
+          for file in smtp-core.php rbac-core.php account-provision.php account-invite.php dashboard-view.php index.php; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$file" "ftp://$FTP_SERVER:21/backend/$file"
           done
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
