@@ -1,5 +1,11 @@
 <?php
 return [
+ 'Lingua del backend'=>'Backend language',
+ 'Automatico (lingua del browser)'=>'Automatic (browser language)',
+ 'Salva lingua'=>'Save language',
+ 'Lingua aggiornata.'=>'Language updated.',
+ 'Preferenza non valida.'=>'Invalid preference.',
+ 'Preferenza lingua temporaneamente non disponibile.'=>'Language preference temporarily unavailable.',
 'Amministratore Tecnico'=>'Technical Administrator',
 'Amministratore Operativo'=>'Operational Administrator',
 'Responsabile editoriale'=>'Editorial Manager',

@@ -32,8 +32,9 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  if(isset($_SESSION['operational_id'])){
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)||!staffSessionCheck($pdo,$a,$_SESSION['staff_session']??null)){$reset();$safe();}
+  $userLanguage=userLanguageUse($pdo,'operational',(int)$a['id']);
   if($method==='POST'){
-   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend','staff_state','staff_revoke','staff_revoke_self','staff_edit','staff_delete','staff_cancel_invite'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','user_language_save','staff_create','staff_resend','staff_state','staff_revoke','staff_revoke_self','staff_edit','staff_delete','staff_cancel_invite'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
    if(in_array($act,['staff_create','staff_resend','staff_state','staff_revoke','staff_edit','staff_delete','staff_cancel_invite'],true))staffManage($pdo,$dir,$a,$admin);
    if($act==='staff_revoke_self'){
     limitAttempt($dir);$pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
@@ -41,6 +42,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
     $done=false;if($step!==null){$pdo->beginTransaction();try{$q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);if($q->rowCount()!==1)throw new RuntimeException('authentication');$q=$pdo->prepare('DELETE FROM fvp_staff_sessions WHERE account_id=? AND id<>?');$q->execute([$a['id'],$_SESSION['staff_session']]);$pdo->commit();$done=true;}catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();}}
     if(!$done)$_SESSION['auth_error']=true;$_SESSION['op_notice']=$done?'Altre sessioni revocate.':'Autenticazione errata.';auditEvent($pdo,'staff_self_revoke',$done?'success':'failure');header('Location: ./?section=profile',true,303);exit;
    }
+   if($act==='user_language_save'){$_SESSION['op_notice']=userLanguageChange($pdo,'operational',(int)$a['id']);header('Location: ./?section=profile',true,303);exit;}
    if($act==='operational_nickname'){
     try{$nickname=nicknameInput($_POST['nickname']??null);nicknameSave($pdo,'operational',(int)$a['id'],$nickname);unset($_SESSION['op_mfa']);auditEvent($pdo,'operational_nickname','success');$_SESSION['op_notice']='Nickname aggiornato.';}catch(InvalidArgumentException $ex){$_SESSION['op_notice']='Nickname non valido: massimo 24 caratteri, lettere, numeri, spazi, punto, trattino o underscore.';}header('Location: ./?section=profile',true,303);exit;
    }

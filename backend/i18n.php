@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 function webCoreLanguage(?string $header=null):string{
+ if($header===null&&in_array($GLOBALS['twc_user_language']??null,['it','en'],true))return $GLOBALS['twc_user_language'];
  $header=substr($header??($_SERVER['HTTP_ACCEPT_LANGUAGE']??''),0,4096);$best='it';$weight=-1.0;
  foreach(explode(',',$header) as $part){$p=explode(';',trim($part));$lang=explode('-',strtolower(trim($p[0])))[0];$quality=1.0;foreach(array_slice($p,1) as $param){if(preg_match('/^q=(0(?:\\.\\d{1,3})?|1(?:\\.0{1,3})?)$/D',trim($param),$m))$quality=(float)$m[1];}
  if(in_array($lang,['it','en'],true)&&$quality>0&&$quality>$weight){$best=$lang;$weight=$quality;}}

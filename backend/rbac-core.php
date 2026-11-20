@@ -28,7 +28,7 @@ function backendSectionPermission(string $section):?string{return [
  'posts'=>'posts.manage','pages'=>'pages.manage','media'=>'media.manage','seo'=>'seo.manage','analytics'=>'analytics.view','ai'=>'ai.manage','commerce'=>'commerce.manage'
  ][$section]??null;}
 function backendActionPermission(string $action):?string{return [
- 'logout'=>'profile.self','invite_save'=>'users.operational.provision','invite_send'=>'users.operational.provision','invite_save_send'=>'users.operational.provision','invite_revoke'=>'users.operational.provision','operational_provision'=>'users.operational.provision','admin_profile_save'=>'users.technical.manage','change_password'=>'profile.self','change_email'=>'profile.self','mfa_begin'=>'profile.self','mfa_finish'=>'profile.self','mfa_cancel'=>'profile.self','smtp_save'=>'smtp.manage','smtp_test'=>'smtp.manage','revoke_others'=>'security.manage'
+ 'logout'=>'profile.self','user_language_save'=>'profile.self','invite_save'=>'users.operational.provision','invite_send'=>'users.operational.provision','invite_save_send'=>'users.operational.provision','invite_revoke'=>'users.operational.provision','operational_provision'=>'users.operational.provision','admin_profile_save'=>'users.technical.manage','change_password'=>'profile.self','change_email'=>'profile.self','mfa_begin'=>'profile.self','mfa_finish'=>'profile.self','mfa_cancel'=>'profile.self','smtp_save'=>'smtp.manage','smtp_test'=>'smtp.manage','revoke_others'=>'security.manage'
  ][$action]??null;}
 // Transitional identity adapter: only the existing verified singleton may enter the legacy dashboard.
 // Do not derive role from request/session input. Future identities need their own authenticated adapter.

@@ -11,6 +11,7 @@ header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-sr
 if (($_SERVER['HTTP_HOST']??'') !== 'staging.fotovoltaicopro.it' || empty($_SERVER['HTTPS']) || $_SERVER['HTTPS']==='off') {http_response_code(403);exit;}
 $dir='/home/tksitaly/fotovoltaicopro-private/staging';
 require __DIR__.'/i18n.php';
+require __DIR__.'/user-language.php';
 header('Content-Language: '.webCoreLanguage());
 require __DIR__.'/smtp-core.php';
 require __DIR__.'/rbac-core.php';
@@ -105,6 +106,7 @@ try{
   }
   $view=isset($_SESSION['recovery_pending'])?'recovery':(count($hashes)>1?'rotate':'dashboard');
  }
+ if($view==='dashboard')$userLanguage=userLanguageUse($pdo,'technical',1);
  if($admin&&$view==='login'&&isset($_SESSION['reset_pending'])){
   $reset=$_SESSION['reset_pending'];
   if(($reset['until']??0)<time()||!hash_equals(recoveryState($admin),$reset['state']??'')){unset($_SESSION['reset_pending']);}
@@ -118,11 +120,12 @@ try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
   if($act==='logout'){if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);auditEvent($pdo,'logout','success');}$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke'],true))throw new RuntimeException('action');
+  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','user_language_save','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke'],true))throw new RuntimeException('action');
   if($view==='dashboard'){
    $permission=is_string($act)?backendActionPermission($act):null;
    if($permission===null||!roleAllows(legacyBackendRole($admin),$permission)){auditEvent($pdo,'authorization_denied','failure');http_response_code(403);exit('Operazione non autorizzata.');}
   }
+  if($act==='user_language_save'){if($view!=='dashboard'||!$admin){http_response_code(403);exit;}$_SESSION['users_notice']=userLanguageChange($pdo,'technical',1);header('Location: ./?section=users&edit=admin',true,303);exit;}
   if(!in_array($act,['download','confirm_recovery','mfa_cancel','reset_download','reset_cancel','master_cancel'],true))limitAttempt($dir);
   if(in_array($act,['invite_save','invite_send','invite_save_send','invite_revoke'],true)&&$admin&&$view==='dashboard'){
    $_GET['section']='users';$id=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
