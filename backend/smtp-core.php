@@ -16,13 +16,15 @@ function smtpSave(string $dir,array $cfg):void{
  $tmp=$dir.'/smtp-'.bin2hex(random_bytes(16)).'.tmp';$fp=fopen($tmp,'xb');if(!$fp)throw new RuntimeException('smtp save');
  try{chmod($tmp,0600);$cipher=seal(json_encode($cfg,JSON_THROW_ON_ERROR),keyRead($dir));if(fwrite($fp,$cipher)!==strlen($cipher)||!fflush($fp))throw new RuntimeException('smtp save');fclose($fp);$fp=null;if(!rename($tmp,$dir.'/smtp.enc'))throw new RuntimeException('smtp save');}finally{if(is_resource($fp))fclose($fp);if(is_file($tmp))unlink($tmp);}
 }
-function smtpTest(array $cfg,string $to):void{
+function smtpTest(array $cfg,string $to):void{smtpSendText($cfg,$to,'Fotovoltaico Pro - SMTP test (staging)','Messaggio di prova richiesto dal pannello amministrativo.');}
+function smtpSendText(array $cfg,string $to,string $subject,string $message):void{
+ if(!preg_match('/^[\x20-\x7e]{1,160}$/D',$subject)||strlen($message)>8192)throw new InvalidArgumentException('message');
  if(!extension_loaded('curl')||!filter_var($to,FILTER_VALIDATE_EMAIL)||preg_match('/[\r\n]/',$to))throw new RuntimeException('smtp unavailable');
  if(!in_array('smtp',curl_version()['protocols'],true)||!in_array('smtps',curl_version()['protocols'],true))throw new RuntimeException('smtp transport');
  $ips=gethostbynamel($cfg['host']);if(!$ips)throw new RuntimeException('dns');
  foreach($ips as $ip)if(!smtpPublicIp($ip))throw new RuntimeException('destination');
  $scheme=$cfg['port']==='465'?'smtps':'smtp';
- $body="From: <".$cfg['from'].">\r\nTo: <".$to.">\r\n".($cfg['reply']!==''?"Reply-To: <".$cfg['reply'].">\r\n":"")."Subject: Fotovoltaico Pro - SMTP test (staging)\r\nDate: ".gmdate('D, d M Y H:i:s +0000')."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nMessaggio di prova richiesto dal pannello amministrativo.\r\n";
+ $body="From: <".$cfg['from'].">\r\nTo: <".$to.">\r\n".($cfg['reply']!==''?"Reply-To: <".$cfg['reply'].">\r\n":"")."Subject: ".$subject."\r\nDate: ".gmdate('D, d M Y H:i:s +0000')."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n".str_replace("\n","\r\n",str_replace("\r","",$message))."\r\n";
  $stream=fopen('php://memory','w+');fwrite($stream,$body);rewind($stream);
  $ch=curl_init($scheme.'://'.$cfg['host'].':'.$cfg['port']);
  try{
