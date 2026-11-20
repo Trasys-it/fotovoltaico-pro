@@ -16,7 +16,7 @@ function activationFormStart():void{echo '<form method="post" action="./"><input
 function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  $method=$_SERVER['REQUEST_METHOD']??'GET';$act=$_POST['action']??null;
  $safe=function():void{header('Location: ./',true,303);exit;};
- $reset=function():void{$_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];};
+ $reset=function()use($pdo):void{if(isset($_SESSION['operational_id']))staffSessionDrop($pdo,(int)$_SESSION['operational_id'],$_SESSION['staff_session']??null);$_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];};
  if($method==='GET'&&isset($_GET['invite'])){
   $token=$_GET['invite'];$hash=is_string($token)&&preg_match('/^[a-f0-9]{64}$/D',$token)?hash('sha256',$token):'';
   $a=$hash!==''?invitationLookup($pdo,$hash):null;
@@ -31,10 +31,16 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  }
  if(isset($_SESSION['operational_id'])){
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
-  if(!$a||!operationalSessionValid($a,$_SESSION)){$reset();$safe();}
+  if(!$a||!operationalSessionValid($a,$_SESSION)||!staffSessionCheck($pdo,$a,$_SESSION['staff_session']??null)){$reset();$safe();}
   if($method==='POST'){
-   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend','staff_state'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
-   if(in_array($act,['staff_create','staff_resend','staff_state'],true))staffManage($pdo,$dir,$a,$admin);
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend','staff_state','staff_revoke','staff_revoke_self'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(in_array($act,['staff_create','staff_resend','staff_state','staff_revoke'],true))staffManage($pdo,$dir,$a,$admin);
+   if($act==='staff_revoke_self'){
+    limitAttempt($dir);$pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
+    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
+    $done=false;if($step!==null){$pdo->beginTransaction();try{$q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);if($q->rowCount()!==1)throw new RuntimeException('authentication');$q=$pdo->prepare('DELETE FROM fvp_staff_sessions WHERE account_id=? AND id<>?');$q->execute([$a['id'],$_SESSION['staff_session']]);$pdo->commit();$done=true;}catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();}}
+    if(!$done)$_SESSION['auth_error']=true;$_SESSION['op_notice']=$done?'Altre sessioni revocate.':'Autenticazione errata.';auditEvent($pdo,'staff_self_revoke',$done?'success':'failure');header('Location: ./?section=profile',true,303);exit;
+   }
    if($act==='operational_nickname'){
     try{$nickname=nicknameInput($_POST['nickname']??null);nicknameSave($pdo,'operational',(int)$a['id'],$nickname);unset($_SESSION['op_mfa']);auditEvent($pdo,'operational_nickname','success');$_SESSION['op_notice']='Nickname aggiornato.';}catch(InvalidArgumentException $ex){$_SESSION['op_notice']='Nickname non valido: massimo 24 caratteri, lettere, numeri, spazi, punto, trattino o underscore.';}header('Location: ./?section=profile',true,303);exit;
    }
@@ -77,6 +83,8 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile','users'],true)||!roleAllows($a['role_id'],backendSectionPermission($section)??'')){http_response_code(403);exit('Sezione non autorizzata.');}
   if(isset($_SESSION['op_mfa'])&&($_SESSION['op_mfa']['until']??0)<time())unset($_SESSION['op_mfa']);
   $staffRows=[];$staffReady=false;if($section==='users'&&($staffReady=staffAvailable($pdo)))$staffRows=$pdo->query("SELECT p.id,p.username,p.email,p.role_id,a.activated_at,i.delivery,i.expires_at,COALESCE(s.status,'active') status FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id WHERE p.role_id<>'operational_admin' ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
+  $ownSessions=$section==='profile'?staffSessionList($pdo,$a):[];$staffHistory=[];$targetSessions=[];$revokeHistory=[];
+  if($section==='users'&&$staffReady){$id=filter_var($_GET['manage']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if($id){$target=operationalFind($pdo,$id);if($target&&ordinaryRole($target['role_id']))$targetSessions=staffSessionList($pdo,$target);$q=$pdo->prepare('SELECT h.*,p.username actor_name FROM fvp_staff_history h JOIN fvp_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$staffHistory=$q->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT h.changed_at,p.username actor_name FROM fvp_staff_session_audit h JOIN fvp_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$revokeHistory=$q->fetchAll(PDO::FETCH_ASSOC);}}
   $a['nickname']=nicknameRead($pdo,'operational',(int)$a['id']);require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
@@ -118,7 +126,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
   if($step!==null&&staffEnabled($a)&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))){
    $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
-   if($q->rowCount()===1){$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);auditEvent($pdo,'operational_login','success');$safe();}
+   if($q->rowCount()===1){$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);$_SESSION['staff_session']=staffSessionRegister($pdo,$a);auditEvent($pdo,'operational_login','success');$safe();}
   }
   auditEvent($pdo,'operational_login','failure');$_SESSION['auth_error']=true;$_SESSION['activation_error']='Autenticazione errata.';$safe();
  }

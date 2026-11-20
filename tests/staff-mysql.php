@@ -24,3 +24,12 @@ $fresh=operationalFind($pdo,$eid);if(!staffEnabled($fresh)||operationalSessionVa
 foreach([[$id,$id,'editor'],[$eid,$id,'editor'],[$id,$eid,'technical_admin']] as $args){$pdo->beginTransaction();$blocked=false;try{staffStateChange($pdo,...[...$args,'disabled']);}catch(RuntimeException $e){$blocked=true;}finally{$pdo->rollBack();}if(!$blocked)throw new RuntimeException('admin protection');}
 if((int)$pdo->query('SELECT COUNT(*) FROM fvp_staff_history')->fetchColumn()!==2)throw new RuntimeException('history');
 echo "State, role, protection and session invalidation passed\n";
+
+require __DIR__.'/../backend/staff-sessions.php';staffSessionSchema($pdo);staffSessionAuditSchema($pdo);
+$user=operationalFind($pdo,$eid);$sid=staffSessionRegister($pdo,$user);$sid2=staffSessionRegister($pdo,$user);
+if(!staffSessionCheck($pdo,$user,$sid)||count(staffSessionList($pdo,$user))!==2)throw new RuntimeException('registry');
+$pdo->beginTransaction();staffRevokeTarget($pdo,$id,$eid);$pdo->commit();
+$user=operationalFind($pdo,$eid);if(staffSessionCheck($pdo,$user,$sid)||staffSessionList($pdo,$user))throw new RuntimeException('revocation');
+$pdo->beginTransaction();$blocked=false;try{staffRevokeTarget($pdo,$id,$id);}catch(RuntimeException $e){$blocked=true;}finally{$pdo->rollBack();}if(!$blocked)throw new RuntimeException('protected revocation');
+$s=staffSessionRegister($pdo,$user);$pdo->prepare("UPDATE fvp_staff_sessions SET last_seen=UTC_TIMESTAMP()-INTERVAL 16 MINUTE WHERE id=?")->execute([$s]);if(staffSessionCheck($pdo,$user,$s))throw new RuntimeException('expiry');
+echo "Staff registry, expiry and revocation passed\n";

@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-staff-state-02311]
+    branches: [feature/backend-staff-sessions-02312]
 permissions:
   contents: read
 concurrency:
@@ -48,6 +48,7 @@ jobs:
           php -l backend/staff-recovery.php
           php -l backend/staff-management.php
           php -l backend/staff-state.php
+          php -l backend/staff-sessions.php
           php tests/staff-management.php
           php -l backend/staff-recovery-view.php
           php tests/auth-feedback.php
@@ -106,7 +107,7 @@ jobs:
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
-          for file in smtp-core.php rbac-core.php account-provision.php account-invite.php authenticator-label.php auth-feedback.php staff-recovery.php staff-management.php staff-state.php staff-recovery-view.php auth-feedback-v1.css auth-feedback-v1.js operational-auth.php activation-view.php activation-error.php operational-view.php invite-notice-v02381.js webcore-ui-v100.css webcore-ui-v100.js dashboard-view.php totp-qr-v1.js index.php; do
+          for file in smtp-core.php rbac-core.php account-provision.php account-invite.php authenticator-label.php auth-feedback.php staff-recovery.php staff-management.php staff-state.php staff-sessions.php staff-recovery-view.php auth-feedback-v1.css auth-feedback-v1.js operational-auth.php activation-view.php activation-error.php operational-view.php invite-notice-v02381.js webcore-ui-v100.css webcore-ui-v100.js dashboard-view.php totp-qr-v1.js index.php; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$file" "ftp://$FTP_SERVER:21/backend/$file"
           done
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401

@@ -39,6 +39,11 @@ function staffManage(PDO $pdo,string $dir,array $actor,array $technical):void{
   $q=$pdo->prepare("SELECT id FROM fvp_pending_accounts WHERE id=? AND role_id='operational_admin' FOR UPDATE");$q->execute([$actor['id']]);if(!$q->fetchColumn())throw new RuntimeException('permission');
   $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$actor['id'],$step,$actor['password_hash'],$actor['totp_cipher']]);if($q->rowCount()!==1){$_SESSION['auth_error']=true;throw new RuntimeException('authentication');}
   $act=$_POST['action'];$id=0;
+  if($act==='staff_revoke'){
+   $target=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+   if(!$target||($_POST['confirm']??null)!=='yes')throw new InvalidArgumentException('revoke');
+   staffRevokeTarget($pdo,(int)$actor['id'],(int)$target);$pdo->commit();$_SESSION['staff_notice']='Tutte le sessioni dell’utente sono state revocate.';auditEvent($pdo,'staff_revoke','success');$back();
+  }
   if($act==='staff_state'){
    $target=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
    $role=$_POST['role']??null;$status=$_POST['status']??null;

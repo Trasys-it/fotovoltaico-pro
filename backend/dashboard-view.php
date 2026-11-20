@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 if(!isset($view,$admin)||$view!=='dashboard'||session_status()!==PHP_SESSION_ACTIVE||($_SESSION['auth']??false)!==true){http_response_code(403);exit;}
-$project=['name'=>'Fotovoltaico Pro','environment'=>'Staging','version'=>'0.2.3.11','site'=>'/','logo'=>'/favicon.svg'];
+$project=['name'=>'Fotovoltaico Pro','environment'=>'Staging','version'=>'0.2.3.12','site'=>'/','logo'=>'/favicon.svg'];
 $groups=[
  'Contenuti'=>['posts'=>'Post','pages'=>'Pagine','media'=>'Media'],
  'Crescita'=>['seo'=>'SEO','analytics'=>'Analytics','ai'=>'AI Studio','commerce'=>'E-commerce'],
