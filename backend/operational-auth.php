@@ -1,0 +1,80 @@
+<?php
+declare(strict_types=1);
+function operationalSchema(PDO $pdo):void{
+ $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_operational_auth (account_id BIGINT UNSIGNED PRIMARY KEY,password_hash VARCHAR(255) NOT NULL,totp_cipher TEXT NOT NULL,last_step BIGINT NOT NULL,recovery_hash VARCHAR(255) NOT NULL,activated_at DATETIME NOT NULL,FOREIGN KEY(account_id) REFERENCES fvp_pending_accounts(id) ON DELETE CASCADE) ENGINE=InnoDB");
+}
+function invitationLookup(PDO $pdo,string $hash,bool $lock=false):?array{
+ $q=$pdo->prepare("SELECT p.id,p.username,p.email,p.role_id FROM fvp_pending_accounts p JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_operational_auth a ON a.account_id=p.id WHERE i.token_hash=? AND i.delivery='accepted' AND i.expires_at>UTC_TIMESTAMP() AND a.account_id IS NULL".($lock?' FOR UPDATE':''));
+ $q->execute([$hash]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
+}
+function operationalFind(PDO $pdo,int $id):?array{
+ $q=$pdo->prepare('SELECT p.id,p.username,p.email,p.role_id,a.password_hash,a.totp_cipher,a.last_step,a.recovery_hash FROM fvp_pending_accounts p JOIN fvp_operational_auth a ON a.account_id=p.id WHERE p.id=?');$q->execute([$id]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
+}
+function operationalFingerprint(array $a):string{return hash('sha256',json_encode([$a['id'],$a['username'],$a['email'],$a['role_id'],$a['password_hash'],$a['totp_cipher'],$a['recovery_hash']],JSON_THROW_ON_ERROR));}
+function operationalSessionValid(array $a,array $s):bool{return $a['role_id']==='operational_admin'&&is_string($s['operational_fingerprint']??null)&&hash_equals(operationalFingerprint($a),$s['operational_fingerprint']);}
+function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
+ $method=$_SERVER['REQUEST_METHOD']??'GET';$act=$_POST['action']??null;
+ $safe=function():void{header('Location: ./',true,303);exit;};
+ $reset=function():void{$_SESSION=[];session_regenerate_id(true);$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];};
+ if(isset($_SESSION['operational_id'])){
+  $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
+  if(!$a||!operationalSessionValid($a,$_SESSION)){$reset();$safe();}
+  if($method==='POST'){
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||$act!=='logout'){http_response_code(403);exit('Operazione non autorizzata.');}
+   $reset();$safe();
+  }
+  $section=$_GET['section']??'home';
+  if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile'],true)||!roleAllows($a['role_id'],backendSectionPermission($section)??'')){http_response_code(403);exit('Sezione non autorizzata.');}
+  require __DIR__.'/operational-view.php';exit;
+ }
+ if(($_SESSION['auth']??false)===true)return;
+ if($method==='GET'&&isset($_GET['invite'])){
+  $token=$_GET['invite'];$hash=is_string($token)&&preg_match('/^[a-f0-9]{64}$/D',$token)?hash('sha256',$token):'';
+  $a=$hash!==''?invitationLookup($pdo,$hash):null;
+  $reset();
+  if($a)$_SESSION['activation']=['hash'=>$hash,'until'=>time()+600,'secret'=>bin2hex(random_bytes(20))];
+  else $_SESSION['activation_error']='Invito non valido o scaduto.';
+  $safe();
+ }
+ $pending=$_SESSION['activation']??null;
+ if(is_array($pending)){
+  $a=invitationLookup($pdo,$pending['hash']);
+  if(!$a||$pending['until']<time()){unset($_SESSION['activation']);$safe();}
+  $message='';
+  if($method==='POST'){
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(403);exit;}
+   if($act==='activation_cancel'){unset($_SESSION['activation']);$safe();}
+   if($act==='activation_verify'&&!isset($pending['key'])){
+    limitAttempt($dir);$pw=$_POST['new_password']??null;$otp=$_POST['otp']??null;
+    $step=is_string($otp)?otpStep(hex2bin($pending['secret']),$otp):null;
+    if(is_string($pw)&&strlen($pw)<=256&&mb_strlen($pw)>=15&&$pw===($_POST['confirm_password']??null)&&$step!==null){
+     $_SESSION['activation']['password_hash']=password_hash($pw,PASSWORD_ARGON2ID);$_SESSION['activation']['step']=$step;$_SESSION['activation']['key']=bin2hex(random_bytes(32));$safe();
+    }$message='Password o codice Authenticator non validi.';
+   }elseif($act==='activation_download'&&isset($pending['key'])){
+    $_SESSION['activation']['downloaded']=true;header('Content-Type: text/plain; charset=UTF-8');header('Content-Disposition: attachment; filename="Recovery-Key.txt"');echo "Utente: ".$a['username']."\nRecovery Key: ".$pending['key']."\nConservare offline.";exit;
+   }elseif($act==='activation_commit'&&isset($pending['key'])&&($pending['downloaded']??false)&&($_POST['saved']??null)==='yes'){
+    $pdo->beginTransaction();
+    try{
+     $q=$pdo->prepare('SELECT id FROM fvp_pending_accounts WHERE id=? FOR UPDATE');$q->execute([$a['id']]);
+     if(!invitationLookup($pdo,$pending['hash'],true))throw new RuntimeException('invite expired');
+     $q=$pdo->prepare('INSERT INTO fvp_operational_auth (account_id,password_hash,totp_cipher,last_step,recovery_hash,activated_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())');$q->execute([$a['id'],$pending['password_hash'],seal(hex2bin($pending['secret']),keyRead($dir)),$pending['step'],password_hash($pending['key'],PASSWORD_ARGON2ID)]);
+     $q=$pdo->prepare('DELETE FROM fvp_account_invites WHERE account_id=?');$q->execute([$a['id']]);$pdo->commit();
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+    auditEvent($pdo,'operational_activation','success');$reset();$_SESSION['profile_notice']=true;$safe();
+   }else{$message='Completa i passaggi richiesti.';}
+  }
+  require __DIR__.'/activation-view.php';exit;
+ }
+ if($method==='POST'&&$act==='login'&&is_string($_POST['username']??null)&&!hash_equals($admin['username'],$_POST['username'])){
+  if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(403);exit;}
+  $q=$pdo->prepare('SELECT id FROM fvp_pending_accounts WHERE BINARY username=BINARY ?');$q->execute([$_POST['username']]);$id=$q->fetchColumn();$a=$id?operationalFind($pdo,(int)$id):null;
+  if(!$a)return;
+  limitAttempt($dir);$pw=$_POST['password']??null;$otp=$_POST['otp']??null;
+  $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
+  if($step!==null&&$a['role_id']==='operational_admin'){
+   $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
+   if($q->rowCount()===1){$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);auditEvent($pdo,'operational_login','success');$safe();}
+  }
+  auditEvent($pdo,'operational_login','failure');$_SESSION['activation_error']='Accesso non riuscito. Verifica le credenziali e usa un nuovo codice MFA.';$safe();
+ }
+}
