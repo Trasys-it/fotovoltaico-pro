@@ -16,6 +16,8 @@ require __DIR__.'/account-provision.php';
 require __DIR__.'/account-invite.php';
 require __DIR__.'/operational-auth.php';
 require __DIR__.'/authenticator-label.php';
+require __DIR__.'/auth-feedback.php';
+require __DIR__.'/staff-recovery.php';
 const WEB_CORE_DOMAIN='fotovoltaicopro.it';
 const WEB_CORE_ENVIRONMENT='staging';
 $activationBase='https://staging.fotovoltaicopro.it/backend/';
@@ -120,7 +122,7 @@ try{
    $_GET['section']='users';$id=filter_var($_POST['account_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
    $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
-   if(!$id||$step===null){$message='Verifica identità o account non riuscita.';}
+   if(!$id||$step===null){$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
    else{
     $url=null;$recipient=null;
     try{
@@ -145,7 +147,7 @@ try{
   }elseif($act==='operational_provision'&&$admin&&$view==='dashboard'){
    $_GET['section']='users';unset($_GET['edit']);$pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
-   if($step===null){auditEvent($pdo,'operational_provision','failure');$message='Verifica password/MFA non riuscita.';}
+   if($step===null){auditEvent($pdo,'operational_provision','failure');$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
    else{
     $pdo->beginTransaction();
     try{$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()!==1)throw new RuntimeException('credentials changed');provisionOperational($pdo,$admin,['username'=>$_POST['new_username']??null,'email'=>$_POST['new_email']??null,'role'=>'operational_admin']);$pdo->commit();auditEvent($pdo,'operational_provision','success');$_SESSION['users_notice']='Amministratore Operativo registrato, in attesa di attivazione.';header('Location: ./?section=users',true,303);exit;}
@@ -174,7 +176,7 @@ try{
   }elseif($act==='revoke_others'&&$admin&&$view==='dashboard'){
    $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
-   if($step===null){auditEvent($pdo,'revoke_sessions','failure');$message='Verifica password/MFA non riuscita.';}
+   if($step===null){auditEvent($pdo,'revoke_sessions','failure');$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
    else{
     $pdo->beginTransaction();
     try{$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()!==1)throw new RuntimeException('credentials changed');$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id<>?');$q->execute([$_SESSION['registry_id']]);$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
@@ -189,7 +191,7 @@ try{
   }elseif($act==='master_proof'&&$admin&&$view==='master_proof'){
    $user=$_POST['username']??null;$masterInput=$_POST['master_key']??null;$pw=$_POST['new_password']??null;
    if(!is_string($user)||!hash_equals($admin['username'],$user)||!is_string($masterInput)||!preg_match('/^[a-f0-9]{64}$/D',$masterInput)||!is_string($pw)||strlen($pw)>256||mb_strlen($pw)<15||$pw!==($_POST['confirm_password']??null)||!hostingProof($dir,$challenge['value'],$challenge['issued'])||!password_verify($masterInput,$admin['master_hash'])){
-    auditEvent($pdo,'master_proof','failure');$message='Verifica non riuscita. Controlla i dati e il file privato.';
+    auditEvent($pdo,'master_proof','failure');$_SESSION['auth_error']=true;$message='Autenticazione errata.';
    }else{
     $lock=fopen($dir.'/master-proof.lock','c+');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('proof lock');
     try{
@@ -206,7 +208,7 @@ try{
    $hashes=json_decode($admin['recovery_hashes'],true,512,JSON_THROW_ON_ERROR);
    $ok=is_string($user)&&hash_equals($admin['username'],$user)&&is_string($rk)&&is_array($hashes)&&is_string($pw)&&strlen($pw)<=256&&mb_strlen($pw)>=15&&$pw===($_POST['confirm_password']??null)&&recoveryMatches($hashes,trim($rk));
    $step=$ok&&is_string($otp)?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
-   if($step===null){auditEvent($pdo,'password_recovery','failure');$message='Verifica recupero non riuscita. Controlla i dati e usa un nuovo codice MFA.';}
+   if($step===null){auditEvent($pdo,'password_recovery','failure');$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
    else{
     $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY email=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY recovery_hashes=BINARY ? AND BINARY master_hash=BINARY ?');
     $q->execute([$step,$step,$admin['password_hash'],$admin['email'],$admin['totp_cipher'],$admin['recovery_hashes'],$admin['master_hash']]);
@@ -223,10 +225,10 @@ try{
     $_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time(),'reset_pending'=>['secret'=>bin2hex(random_bytes(20)),'state'=>recoveryState($admin),'until'=>time()+600]];
     header('Location: ./',true,303);exit;
    }
-   auditEvent($pdo,'recovery_proof','failure');$message='Verifica recupero non riuscita.';
+   auditEvent($pdo,'recovery_proof','failure');$_SESSION['auth_error']=true;$message='Autenticazione errata.';
   }elseif($act==='reset_verify'&&$admin&&$view==='reset_mfa'){
    $otp=$_POST['new_otp']??null;$step=is_string($otp)?otpStep(hex2bin($reset['secret']),$otp):null;
-   if($step===null){auditEvent($pdo,'recovery_totp','failure');$message='Codice del nuovo Authenticator non valido.';}
+   if($step===null){auditEvent($pdo,'recovery_totp','failure');$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
    else{
     $_SESSION['reset_pending']['step']=$step;
     $_SESSION['reset_pending']['key']=bin2hex(random_bytes(32));
@@ -256,7 +258,7 @@ try{
   }elseif($act==='mfa_begin'&&$admin&&$view==='dashboard'){
    $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
-   if($step===null){$message='Verifica non riuscita. Attendi un nuovo codice Authenticator.';}
+   if($step===null){$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
    else{
     $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');
     $q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);
@@ -269,7 +271,7 @@ try{
    if(!is_array($pendingMfa)||($pendingMfa['until']??0)<time()||!hash_equals(authFingerprint($admin),$pendingMfa['fingerprint']??'')){unset($_SESSION['mfa_pending']);$message='Configurazione scaduta. Ripeti la verifica.';}
    else{
     $secret=hex2bin($pendingMfa['secret']);$step=is_string($otp)?otpStep($secret,$otp):null;
-    if($step===null){$message='Codice del nuovo Authenticator non valido.';}
+    if($step===null){$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
     else{
      $q=$pdo->prepare('UPDATE fvp_admin SET totp_cipher=?,last_step=? WHERE id=1 AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');
      $q->execute([seal($secret,keyRead($dir)),$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);
@@ -284,7 +286,7 @@ try{
    $new=$_POST['new_password']??null;$email=$_POST['new_email']??null;
    $valid=$act==='change_password'?(is_string($new)&&strlen($new)<=256&&mb_strlen($new)>=15&&$new===($_POST['confirm_password']??null)):(is_string($email)&&strlen($email)<=254&&filter_var($email,FILTER_VALIDATE_EMAIL)!==false&&$email!==$admin['email']);
    $step=$valid&&is_string($current)&&strlen($current)<=256&&is_string($otp)&&password_verify($current,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
-   if($step===null){$message='Dati non validi oppure verifica password/MFA non riuscita. Attendi un nuovo codice.';}
+   if($step===null){$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
    else{
     $hash=$act==='change_password'?password_hash($new,PASSWORD_ARGON2ID):$admin['password_hash'];
     $nextEmail=$act==='change_email'?$email:$admin['email'];
@@ -304,7 +306,7 @@ try{
     if($q->rowCount()===1){
      $_SESSION['recovery_pending']=['key'=>bin2hex(random_bytes(32)),'master'=>'','expected'=>$admin['recovery_hashes'],'until'=>time()+600,'downloaded'=>false,'new'=>false];$view='recovery';
     }else{$message='Richiesta già utilizzata. Riprova.';}
-   }else{$message='Verifica non riuscita. Attendi un nuovo codice MFA.';}
+   }else{$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
   }elseif($act==='download'&&$admin&&$view==='recovery'){
    $_SESSION['recovery_pending']['downloaded']=true;
    recoveryDownload($admin['username'],$pending['key'],$pending['master']);
@@ -324,7 +326,7 @@ try{
   }elseif($act==='enroll'&&!$admin&&$view==='enroll'){
    $user=(string)($_POST['username']??'');$email=(string)($_POST['email']??'');$pw=(string)($_POST['password']??'');$secret=hex2bin($_SESSION['enroll']);$step=otpStep($secret,(string)($_POST['otp']??''));
    $p=$dir.'/activation.token';$token=is_file($p)&&validPrivate($p,0600)?trim(file_get_contents($p)):'';
-   if(!tokenValid($dir,$token)||!hash_equals($_SESSION['token_digest'],hash('sha256',$token))||!preg_match('/^[A-Za-z0-9_.-]{3,64}$/D',$user)||!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>254||mb_strlen($pw)<15||strlen($pw)>256||$pw!==($_POST['confirm']??null)||$step===null){$message='Dati non validi o codice temporaneo errato. Riprova.';}
+   if(!tokenValid($dir,$token)||!hash_equals($_SESSION['token_digest'],hash('sha256',$token))||!preg_match('/^[A-Za-z0-9_.-]{3,64}$/D',$user)||!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>254||mb_strlen($pw)<15||strlen($pw)>256||$pw!==($_POST['confirm']??null)||$step===null){$_SESSION['auth_error']=true;$message='Autenticazione errata.';}
    else{
     $lock=fopen($dir.'/activation.lock','c+');if(!$lock||!flock($lock,LOCK_EX))throw new RuntimeException('lock');
     try{
@@ -341,7 +343,7 @@ try{
    $pw=(string)($_POST['password']??'');$user=(string)($_POST['username']??'');$ok=password_verify($pw,$admin['password_hash'])&&hash_equals($admin['username'],$user);
    $step=$ok?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),(string)($_POST['otp']??''),(int)$admin['last_step']):null;
    if($step!==null){$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()===1){$_SESSION=[];session_regenerate_id(true);$_SESSION=['auth'=>true,'auth_fingerprint'=>authFingerprint($admin),'csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];registerSession($pdo,$admin);auditEvent($pdo,'login','success');header('Location: ./',true,303);exit;}}
-   auditEvent($pdo,'login','failure');$message='Accesso non riuscito. Verifica le credenziali e attendi un nuovo codice MFA.';
+   auditEvent($pdo,'login','failure');$_SESSION['auth_error']=true;$message='Autenticazione errata.';
   }else{$message='Richiesta non valida o attivazione scaduta.';}
  }
 }catch(Throwable $ex){$view='locked';http_response_code(503);$message='Configurazione non disponibile o tentativi temporaneamente limitati. Nessun dettaglio riservato viene mostrato.';}
@@ -349,7 +351,7 @@ if($view==='login'&&isset($_SESSION['activation_error'])){$message=$_SESSION['ac
 if($view==='login'&&($_SESSION['profile_notice']??false)){unset($_SESSION['profile_notice']);$message='Profilo aggiornato. Accedi nuovamente con le credenziali attuali.';}
 if($view==='dashboard'){$backendRole=legacyBackendRole($admin);$requestedSection=$_GET['section']??'home';if(!is_string($requestedSection)||($permission=backendSectionPermission($requestedSection))===null||!roleAllows($backendRole,$permission)){http_response_code(403);exit('Sezione non autorizzata.');}if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);$adminProfile=[];$pendingAccounts=[];if(in_array($_GET['section']??null,['users','profile'],true)){$pendingAccounts=$pdo->query('SELECT p.id,p.username,p.email,p.role_id,p.created_at,i.issued_at,i.expires_at,i.delivery,i.recipient,a.activated_at FROM fvp_pending_accounts p LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_operational_auth a ON a.account_id=p.id ORDER BY p.id')->fetchAll(PDO::FETCH_ASSOC);$adminProfile=$pdo->query('SELECT first_name,last_name,phone,updated_at FROM fvp_admin_profile WHERE admin_id=1')->fetch(PDO::FETCH_ASSOC)?:[];if(isset($_SESSION['users_notice'])){$message=$_SESSION['users_notice'];unset($_SESSION['users_notice']);}}$smtpPublic=null;$smtpError=false;if(isset($act)&&in_array($act,['smtp_save','smtp_test'],true))$_GET['section']='smtp';if(($_GET['section']??null)==='smtp'){try{$smtpPublic=smtpLoad($dir);if($smtpPublic!==null)unset($smtpPublic['password']);}catch(Throwable $ex){$smtpError=true;}}$securityEvents=[];$activeSessions=[];if(($_GET['section']??null)==='security'){$securityEvents=$pdo->query('SELECT created_at,event,outcome FROM fvp_security_audit ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT id,created_at,last_seen FROM fvp_security_sessions WHERE fingerprint=? ORDER BY last_seen DESC');$q->execute([authFingerprint($admin)]);$activeSessions=$q->fetchAll(PDO::FETCH_ASSOC);}require __DIR__.'/dashboard-view.php';exit;}
 ?>
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if(in_array($view,['enroll','reset_mfa'],true)):?><script defer src="./totp-qr-v1.js"></script><?php endif;?></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','master_proof'=>'Recupero straordinario','reset_mfa'=>'Recupero: nuovo Authenticator','reset_save'=>'Salva nuova Recovery Key','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if(in_array($view,['enroll','reset_mfa'],true)):?><script defer src="./totp-qr-v1.js"></script><?php endif;?><link rel="stylesheet" href="./auth-feedback-v1.css"><script defer src="./auth-feedback-v1.js"></script></head><body><main><article><?php authErrorDialog();?><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','master_proof'=>'Recupero straordinario','reset_mfa'=>'Recupero: nuovo Authenticator','reset_save'=>'Salva nuova Recovery Key','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
 <?php if($message!==''):?><p class="status"><?=e($message)?></p><?php endif;?>
 <?php if($view==='token'):formStart();field('token','Token di attivazione','password');action('token','Continua');?>
 <?php elseif($view==='enroll'):?><?php $secretText=base32(hex2bin($_SESSION['enroll']));$issuer=authenticatorIssuer(WEB_CORE_DOMAIN,'technical_admin',WEB_CORE_ENVIRONMENT);$account='AT';?><p>Apri Google Authenticator, scegli Aggiungi account e scansiona il QR Code.</p><canvas id="totp-qr" data-uri="<?=e(enrollmentUri($issuer,$account,$secretText))?>" width="256" height="256" aria-label="QR Code Authenticator"></canvas><p id="qr-status" role="status">Se il QR non compare, usa la chiave manuale.</p><p>Chiave manuale (TOTP, SHA-1, 6 cifre, 30 secondi):</p><p class="secret" id="totp-secret"><?=e($secretText)?></p><button type="button" id="copy-secret">Copia chiave</button><?php formStart();field('username','Nome utente','text','username');field('email','Email','email','email');field('password','Password (almeno 15 caratteri)','password','new-password');field('confirm','Conferma password','password','new-password');field('otp','Codice Authenticator');action('enroll','Attiva amministratore');?>
