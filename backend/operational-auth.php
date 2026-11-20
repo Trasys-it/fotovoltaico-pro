@@ -33,7 +33,10 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)){$reset();$safe();}
   if($method==='POST'){
-   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if($act==='operational_nickname'){
+    try{$nickname=nicknameInput($_POST['nickname']??null);nicknameSave($pdo,'operational',(int)$a['id'],$nickname);unset($_SESSION['op_mfa']);auditEvent($pdo,'operational_nickname','success');$_SESSION['op_notice']='Nickname aggiornato.';}catch(InvalidArgumentException $ex){$_SESSION['op_notice']='Nickname non valido: massimo 24 caratteri, lettere, numeri, spazi, punto, trattino o underscore.';}header('Location: ./?section=profile',true,303);exit;
+   }
    if(in_array($act,['operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel'],true)){
     $notice='Configurazione annullata.';
     if($act==='operational_mfa_cancel'){unset($_SESSION['op_mfa']);}
@@ -72,7 +75,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $section=$_GET['section']??'home';
   if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile'],true)||!roleAllows($a['role_id'],backendSectionPermission($section)??'')){http_response_code(403);exit('Sezione non autorizzata.');}
   if(isset($_SESSION['op_mfa'])&&($_SESSION['op_mfa']['until']??0)<time())unset($_SESSION['op_mfa']);
-  require __DIR__.'/operational-view.php';exit;
+  $a['nickname']=nicknameRead($pdo,'operational',(int)$a['id']);require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
  $pending=$_SESSION['activation']??null;

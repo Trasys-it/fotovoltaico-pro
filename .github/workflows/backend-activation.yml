@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-auth-label-02383]
+    branches: [feature/backend-nickname-02384]
 permissions:
   contents: read
 concurrency:
