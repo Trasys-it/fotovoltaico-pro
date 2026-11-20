@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/backend-i18n-responsive-023125]
+    branches: [hotfix/restore-staging-023125]
 permissions:
   contents: read
 concurrency:
