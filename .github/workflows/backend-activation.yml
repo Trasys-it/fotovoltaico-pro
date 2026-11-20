@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [fix/staff-resend-layout-023124]
+    branches: [feature/backend-i18n-responsive-023125]
 permissions:
   contents: read
 concurrency:
@@ -30,6 +30,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Syntax and host guard
         run: |
+          php -l backend/i18n.php
+          php tests/i18n.php
+          php tests/login-render.php
           php -l backend/index.php
           php -l backend/rbac-core.php
           php tests/rbac.php
@@ -109,7 +112,7 @@ jobs:
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
-          for file in smtp-core.php rbac-core.php account-provision.php account-invite.php authenticator-label.php auth-feedback.php staff-recovery.php staff-management.php staff-state.php staff-sessions.php staff-profile.php staff-notice-v1.js smtp-feedback-v1.js staff-forms-v1.css staff-recovery-view.php auth-feedback-v1.css auth-feedback-v1.js operational-auth.php activation-view.php activation-error.php operational-view.php invite-notice-v02381.js webcore-ui-v100.css webcore-ui-v100.js dashboard-view.php totp-qr-v1.js index.php; do
+          for file in i18n.php i18n-en.php responsive-v1.css smtp-core.php rbac-core.php account-provision.php account-invite.php authenticator-label.php auth-feedback.php staff-recovery.php staff-management.php staff-state.php staff-sessions.php staff-profile.php staff-notice-v1.js smtp-feedback-v1.js staff-forms-v1.css staff-recovery-view.php auth-feedback-v1.css auth-feedback-v1.js operational-auth.php activation-view.php activation-error.php operational-view.php invite-notice-v02381.js webcore-ui-v100.css webcore-ui-v100.js dashboard-view.php totp-qr-v1.js index.php; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$file" "ftp://$FTP_SERVER:21/backend/$file"
           done
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
