@@ -3,7 +3,7 @@ on:
   push:
     branches: [feature/backup-engine-024]
   pull_request:
-    paths: ['backend/backup-engine.php','tests/backup-engine.php','.github/workflows/backup-engine-ci.yml']
+    paths: ['backend/backup-engine.php','backend/backup-snapshot.php','tests/backup-engine.php','tests/backup-snapshot.php','.github/workflows/backup-engine-ci.yml']
 permissions:
   contents: read
 jobs:
@@ -16,4 +16,6 @@ jobs:
         run: |
           php -m | grep -i sodium
           php -l backend/backup-engine.php
+          php -l backend/backup-snapshot.php
           php tests/backup-engine.php
+          php tests/backup-snapshot.php

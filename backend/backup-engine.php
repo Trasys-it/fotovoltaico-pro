@@ -25,17 +25,18 @@ function twcBackupFrame($out,string &$state,string $payload,int $tag):void{
 }
 // Bounded memory, authenticated final frame, per-archive key sealed to offline recovery key.
 // Caller supplies a private destination directory and consistent snapshot stream.
-function twcBackupEncrypt($in,$out,string $public):array{
- if(!is_resource($in)||!is_resource($out))throw new InvalidArgumentException('backup stream');
+function twcBackupEncryptParts(iterable $parts,$out,string $public):array{
+ if(!is_resource($out))throw new InvalidArgumentException('backup destination');
  $pub=twcBackupPublic($public);$key=sodium_crypto_secretstream_xchacha20poly1305_keygen();
  try{
   [$state,$header]=sodium_crypto_secretstream_xchacha20poly1305_init_push($key);
   $sealed=sodium_crypto_box_seal($key,$pub);
   twcBackupWriteAll($out,TWC_BACKUP_MAGIC.$sealed.$header);
   $digest=hash_init('sha256');$total=0;
-  while(!feof($in)){
-   $chunk=fread($in,TWC_BACKUP_CHUNK);if($chunk===false||($chunk===''&&!feof($in)))throw new RuntimeException('backup read');
-   if($chunk==='')break;hash_update($digest,$chunk);$total+=strlen($chunk);
+  foreach($parts as $chunk){
+   if(!is_string($chunk)||strlen($chunk)>TWC_BACKUP_CHUNK)throw new RuntimeException('backup chunk invalid');
+   if($chunk==='')continue;
+   hash_update($digest,$chunk);$total+=strlen($chunk);
    twcBackupFrame($out,$state,$chunk,SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_MESSAGE);
   }
   $summary=['bytes'=>$total,'sha256'=>hash_final($digest)];
@@ -43,6 +44,18 @@ function twcBackupEncrypt($in,$out,string $public):array{
   if(!fflush($out))throw new RuntimeException('backup flush');
   return $summary;
  }finally{sodium_memzero($key);if(isset($state))sodium_memzero($state);}
+}
+function twcBackupEncrypt($in,$out,string $public):array{
+ if(!is_resource($in))throw new InvalidArgumentException('backup source');
+ $parts=(static function()use($in):Generator{
+  while(!feof($in)){
+   $chunk=fread($in,TWC_BACKUP_CHUNK);
+   if($chunk===false||($chunk===''&&!feof($in)))throw new RuntimeException('backup read');
+   if($chunk==='')break;
+   yield $chunk;
+  }
+ })();
+ return twcBackupEncryptParts($parts,$out,$public);
 }
 // Verification is read-only: decrypt into a running digest; no plaintext files created.
 function twcBackupVerify($in,string $recovery):array{
@@ -80,7 +93,7 @@ function twcBackupCreateLocal($snapshot,string $directory,string $public):array{
  $id=gmdate('Ymd-His').'-'.bin2hex(random_bytes(12));$temp=$real.'/.'.$id.'.partial';$final=$real.'/backup-'.$id.'.twcb';
  try{
   $out=fopen($temp,'xb');if(!$out)throw new RuntimeException('backup create');
-  try{if(!chmod($temp,0600))throw new RuntimeException('backup permissions');$result=twcBackupEncrypt($snapshot,$out,$public);if(function_exists('fsync')&&!fsync($out))throw new RuntimeException('backup sync');}finally{fclose($out);}
+  try{if(!chmod($temp,0600))throw new RuntimeException('backup permissions');$result=is_resource($snapshot)?twcBackupEncrypt($snapshot,$out,$public):twcBackupEncryptParts($snapshot,$out,$public);if(function_exists('fsync')&&!fsync($out))throw new RuntimeException('backup sync');}finally{fclose($out);}
   $digest=hash_file('sha256',$temp);if($digest===false)throw new RuntimeException('backup checksum');
   if(!link($temp,$final))throw new RuntimeException('backup publish');unlink($temp);
   return ['file'=>basename($final),'cipher_sha256'=>$digest,'plaintext_bytes'=>$result['bytes']];
