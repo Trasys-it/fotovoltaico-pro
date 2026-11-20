@@ -33,3 +33,12 @@ function backendActionPermission(string $action):?string{return [
 // Transitional identity adapter: only the existing verified singleton may enter the legacy dashboard.
 // Do not derive role from request/session input. Future identities need their own authenticated adapter.
 function legacyBackendRole(array $admin):string{return ((string)($admin['id']??'')==='1')?'technical_admin':'';}
+
+ // Administrative identities are not interchangeable with ordinary roles.
+function assignableRoles(string $actor,string $targetRole):array{
+ if($actor!=='operational_admin'||!roleAllows($actor,'users.operational.manage')||!isset(roleCatalog()[$targetRole])||in_array($targetRole,['technical_admin','operational_admin'],true))return [];
+ return array_filter(roleCatalog(),fn($id)=>!in_array($id,['technical_admin','operational_admin'],true),ARRAY_FILTER_USE_KEY);
+}
+function canChangeUserRole(string $actor,string $targetRole,string $newRole,bool $self):bool{
+ return !$self&&isset(assignableRoles($actor,$targetRole)[$newRole]);
+}

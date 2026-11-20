@@ -20,7 +20,13 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)){$reset();$safe();}
   if($method==='POST'){
-   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||$act!=='logout'){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if($act==='operational_password'){
+    limitAttempt($dir);$pw=$_POST['current_password']??null;$new=$_POST['new_password']??null;$otp=$_POST['otp']??null;
+    $step=is_string($pw)&&strlen($pw)<=256&&is_string($new)&&strlen($new)<=256&&mb_strlen($new)>=15&&$new===($_POST['confirm_password']??null)&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
+    if($step!==null){$q=$pdo->prepare('UPDATE fvp_operational_auth SET password_hash=?,last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([password_hash($new,PASSWORD_ARGON2ID),$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);if($q->rowCount()===1){auditEvent($pdo,'operational_password','success');$reset();$_SESSION['profile_notice']=true;$safe();}}
+    auditEvent($pdo,'operational_password','failure');$_SESSION['op_notice']='Dati non validi o codice MFA gia utilizzato.';header('Location: ./?section=profile',true,303);exit;
+   }
    $reset();$safe();
   }
   $section=$_GET['section']??'home';
