@@ -167,7 +167,7 @@ try{
    $smtpDraft=[];$smtpSent=false;
    try{
     if($act==='smtp_save'){
-     $input=[];foreach(['host','port','username','password','from','reply'] as $k){$input[$k]=$_POST['smtp_'.$k]??null;if($k!=='password'&&is_string($input[$k])){$input[$k]=trim($input[$k]);$smtpDraft[$k]=substr($input[$k],0,254);}}
+     $input=[];foreach(['host','port','username','password','from','reply','sender_name'] as $k){$input[$k]=$_POST['smtp_'.$k]??($k==='sender_name'?'':null);if($k!=='password'&&is_string($input[$k])){$input[$k]=trim($input[$k]);$smtpDraft[$k]=substr($input[$k],0,254);}}
      if($input['password']===''){$previous=smtpLoad($dir);$input['password']=$previous['password']??'';if($previous&&(strtolower((string)$input['host'])!==$previous['host']||$input['username']!==$previous['username']||$input['port']!==$previous['port']))throw new InvalidArgumentException('new password required');}
      $validated=smtpValidate($input);
      smtpTest($validated,$admin['email']);$smtpSent=true;

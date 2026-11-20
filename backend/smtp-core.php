@@ -3,6 +3,7 @@ declare(strict_types=1);
 function smtpPublicIp(string $ip):bool{return filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4|FILTER_FLAG_GLOBAL_RANGE)!==false;}
 function smtpValidate(array $in):array{
  $out=[];foreach(['host','port','username','password','from','reply'] as $k){if(!is_string($in[$k]??null)||strlen($in[$k])>512||preg_match('/[\x00-\x1f\x7f]/',$in[$k]))throw new InvalidArgumentException('fields');$out[$k]=$in[$k];}
+ $name=$in['sender_name']??'';if(!is_string($name)||strlen($name)>160||!preg_match('//u',$name)||preg_match('/[\\x00-\\x1f\\x7f]/',$name))throw new InvalidArgumentException('sender name');$out['sender_name']=trim($name);
  $out['host']=strtolower($out['host']);
  if(!preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/D',$out['host'])||!in_array($out['port'],['465','587'],true)||$out['username']===''||$out['password']===''||!filter_var($out['from'],FILTER_VALIDATE_EMAIL)||($out['reply']!==''&&!filter_var($out['reply'],FILTER_VALIDATE_EMAIL)))throw new InvalidArgumentException('fields');
  return $out;
@@ -16,6 +17,14 @@ function smtpSave(string $dir,array $cfg):void{
  $tmp=$dir.'/smtp-'.bin2hex(random_bytes(16)).'.tmp';$fp=fopen($tmp,'xb');if(!$fp)throw new RuntimeException('smtp save');
  try{chmod($tmp,0600);$cipher=seal(json_encode($cfg,JSON_THROW_ON_ERROR),keyRead($dir));if(fwrite($fp,$cipher)!==strlen($cipher)||!fflush($fp))throw new RuntimeException('smtp save');fclose($fp);$fp=null;if(!rename($tmp,$dir.'/smtp.enc'))throw new RuntimeException('smtp save');}finally{if(is_resource($fp))fclose($fp);if(is_file($tmp))unlink($tmp);}
 }
+function smtpFromHeader(array $cfg):string{
+ $cfg=smtpValidate($cfg);$name=$cfg['sender_name'];
+ if($name==='')return 'From: <'.$cfg['from'].'>';
+ // ASCII quoted-string; UTF-8 encoded words are split on character boundaries.
+ if(preg_match('/^[\\x20-\\x7e]+$/D',$name))$display='"'.addcslashes($name,'\\\"').'"';
+ else{$parts=[];$chunk='';foreach(preg_split('//u',$name,-1,PREG_SPLIT_NO_EMPTY) as $char){if(strlen($chunk.$char)>45){$parts[]='=?UTF-8?B?'.base64_encode($chunk).'?=';$chunk='';}$chunk.=$char;}if($chunk!=='')$parts[]='=?UTF-8?B?'.base64_encode($chunk).'?=';$display=implode("\r\n ",$parts);}
+ return 'From: '.$display.' <'.$cfg['from'].'>';
+}
 function smtpTest(array $cfg,string $to):void{smtpSendText($cfg,$to,'Fotovoltaico Pro - SMTP test (staging)','Messaggio di prova richiesto dal pannello amministrativo.');}
 function smtpSendText(array $cfg,string $to,string $subject,string $message):void{
  if(!preg_match('/^[\x20-\x7e]{1,160}$/D',$subject)||strlen($message)>8192)throw new InvalidArgumentException('message');
@@ -24,7 +33,7 @@ function smtpSendText(array $cfg,string $to,string $subject,string $message):voi
  $ips=gethostbynamel($cfg['host']);if(!$ips)throw new RuntimeException('dns');
  foreach($ips as $ip)if(!smtpPublicIp($ip))throw new RuntimeException('destination');
  $scheme=$cfg['port']==='465'?'smtps':'smtp';
- $body="From: <".$cfg['from'].">\r\nTo: <".$to.">\r\n".($cfg['reply']!==''?"Reply-To: <".$cfg['reply'].">\r\n":"")."Subject: ".$subject."\r\nDate: ".gmdate('D, d M Y H:i:s +0000')."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n".str_replace("\n","\r\n",str_replace("\r","",$message))."\r\n";
+ $body=smtpFromHeader($cfg)."\r\nTo: <".$to.">\r\n".($cfg['reply']!==''?"Reply-To: <".$cfg['reply'].">\r\n":"")."Subject: ".$subject."\r\nDate: ".gmdate('D, d M Y H:i:s +0000')."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n".str_replace("\n","\r\n",str_replace("\r","",$message))."\r\n";
  $stream=fopen('php://memory','w+');fwrite($stream,$body);rewind($stream);
  $ch=curl_init($scheme.'://'.$cfg['host'].':'.$cfg['port']);
  try{
