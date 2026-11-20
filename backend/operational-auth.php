@@ -12,10 +12,23 @@ function operationalFind(PDO $pdo,int $id):?array{
 }
 function operationalFingerprint(array $a):string{return hash('sha256',json_encode([$a['id'],$a['username'],$a['email'],$a['role_id'],$a['password_hash'],$a['totp_cipher'],$a['recovery_hash']],JSON_THROW_ON_ERROR));}
 function operationalSessionValid(array $a,array $s):bool{return $a['role_id']==='operational_admin'&&is_string($s['operational_fingerprint']??null)&&hash_equals(operationalFingerprint($a),$s['operational_fingerprint']);}
+function activationFormStart():void{echo '<form method="post" action="./"><input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">';}
 function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  $method=$_SERVER['REQUEST_METHOD']??'GET';$act=$_POST['action']??null;
  $safe=function():void{header('Location: ./',true,303);exit;};
- $reset=function():void{$_SESSION=[];session_regenerate_id(true);$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];};
+ $reset=function():void{$_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];};
+ if($method==='GET'&&isset($_GET['invite'])){
+  $token=$_GET['invite'];$hash=is_string($token)&&preg_match('/^[a-f0-9]{64}$/D',$token)?hash('sha256',$token):'';
+  $a=$hash!==''?invitationLookup($pdo,$hash):null;
+  if(!$a){$message='Invito non valido, revocato, gia utilizzato o scaduto. Richiedi un nuovo invito.';require __DIR__.'/activation-error.php';exit;}
+  // Render directly: a cross-site email navigation can lose Strict cookies on redirects.
+  // Only a valid invitation may switch an existing authenticated session.
+  if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);}
+  $reset();
+  $pending=['hash'=>$hash,'until'=>time()+600,'secret'=>bin2hex(random_bytes(20))];
+  $_SESSION['activation']=$pending;$message='';
+  require __DIR__.'/activation-view.php';exit;
+ }
  if(isset($_SESSION['operational_id'])){
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)){$reset();$safe();}
@@ -34,18 +47,10 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
- if($method==='GET'&&isset($_GET['invite'])){
-  $token=$_GET['invite'];$hash=is_string($token)&&preg_match('/^[a-f0-9]{64}$/D',$token)?hash('sha256',$token):'';
-  $a=$hash!==''?invitationLookup($pdo,$hash):null;
-  $reset();
-  if($a)$_SESSION['activation']=['hash'=>$hash,'until'=>time()+600,'secret'=>bin2hex(random_bytes(20))];
-  else $_SESSION['activation_error']='Invito non valido o scaduto.';
-  $safe();
- }
  $pending=$_SESSION['activation']??null;
  if(is_array($pending)){
   $a=invitationLookup($pdo,$pending['hash']);
-  if(!$a||$pending['until']<time()){unset($_SESSION['activation']);$safe();}
+  if(!$a||$pending['until']<time()){unset($_SESSION['activation']);$message='Sessione di attivazione scaduta o invito non valido. Riapri il link originale se ancora valido.';require __DIR__.'/activation-error.php';exit;}
   $message='';
   if($method==='POST'){
    if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(403);exit;}

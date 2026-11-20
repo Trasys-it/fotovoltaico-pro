@@ -132,9 +132,9 @@ try{
      $pdo->commit();$message='Modifica registrata.';
      if($url!==null){
       $hash=hash('sha256',substr($url,-64));$delivery='failed';
-      try{$cfg=smtpLoad($dir);if(!$cfg)throw new RuntimeException('smtp missing');smtpSendText($cfg,$recipient,'Attivazione account - Fotovoltaico Pro',"Invito personale valido 24 ore. Apri il link per attivare il tuo account:\n".$url."\nNon inoltrare questo messaggio.");$delivery='accepted';$message='Invito accettato dal server SMTP.';}catch(Throwable $ex){$message='Invio non riuscito: '.smtpSafeError($ex);}
+      try{$cfg=smtpLoad($dir);if(!$cfg)throw new RuntimeException('smtp missing');smtpSendText($cfg,$recipient,'Attivazione account - Fotovoltaico Pro',"Invito personale valido 24 ore. Apri il link per attivare il tuo account:\n".$url."\nNon inoltrare questo messaggio.");$delivery='accepted';$message='Invito inviato a '.$recipient.'. Il server SMTP ha accettato il messaggio.';}catch(Throwable $ex){$message='Invio non riuscito: '.smtpSafeError($ex);}
       $q=$pdo->prepare("UPDATE fvp_account_invites SET delivery=?,expires_at=IF(?='failed',UTC_TIMESTAMP(),expires_at) WHERE account_id=? AND token_hash=?");$q->execute([$delivery,$delivery,$id,$hash]);
-      auditEvent($pdo,$act,$delivery==='accepted'?'success':'failure');
+      auditEvent($pdo,$act,$delivery==='accepted'?'success':'failure');$_SESSION['invite_notice']=['success'=>$delivery==='accepted','message'=>$message];header('Location: ./?section=users',true,303);exit;
      }else{auditEvent($pdo,$act,'success');}
     }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();auditEvent($pdo,$act,'failure');$message='Operazione non riuscita. Verifica dati e account.';}
    }
