@@ -14,6 +14,7 @@ require __DIR__.'/smtp-core.php';
 require __DIR__.'/rbac-core.php';
 require __DIR__.'/account-provision.php';
 require __DIR__.'/account-invite.php';
+require __DIR__.'/operational-auth.php';
 $activationBase='https://staging.fotovoltaicopro.it/backend/';
 function e(string $s):string{return htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function field(string $name,string $label,string $type='text',string $auto='off'):void {echo '<label>'.e($label).'<input required name="'.e($name).'" type="'.e($type).'" autocomplete="'.e($auto).'" maxlength="256"></label>';}
@@ -71,8 +72,9 @@ try{
  $pdo->exec("DELETE FROM fvp_security_sessions WHERE last_seen < UTC_TIMESTAMP()-INTERVAL 15 MINUTE OR created_at < UTC_TIMESTAMP()-INTERVAL 8 HOUR");
  $pdo->exec("DELETE FROM fvp_security_audit WHERE created_at < UTC_TIMESTAMP()-INTERVAL 30 DAY");
  $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_admin_profile (admin_id TINYINT PRIMARY KEY,first_name VARCHAR(100) NOT NULL DEFAULT '',last_name VARCHAR(100) NOT NULL DEFAULT '',phone VARCHAR(40) NOT NULL DEFAULT '',updated_at DATETIME NOT NULL, FOREIGN KEY(admin_id) REFERENCES fvp_admin(id)) ENGINE=InnoDB");
- pendingAccountSchema($pdo);invitationSchema($pdo);
+ pendingAccountSchema($pdo);invitationSchema($pdo);operationalSchema($pdo);
  $admin=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);
+ if($admin)operationalDispatch($pdo,$dir,$admin);
  $view=$admin?'login':(is_file($dir.'/activation.token')?'token':'locked');
  if($admin&&($_SESSION['auth']??false)===true&&(!is_string($_SESSION['auth_fingerprint']??null)||!hash_equals(authFingerprint($admin),$_SESSION['auth_fingerprint'])||!is_string($_SESSION['registry_id']??null))){
   $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];
@@ -120,12 +122,12 @@ try{
     try{
      $pdo->beginTransaction();
      $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()!==1)throw new RuntimeException('credentials changed');
-     $q=$pdo->prepare('SELECT id,username,email FROM fvp_pending_accounts WHERE id=? FOR UPDATE');$q->execute([$id]);$account=$q->fetch(PDO::FETCH_ASSOC);if(!$account)throw new RuntimeException('account missing');
+     $q=$pdo->prepare('SELECT id,username,email FROM fvp_pending_accounts WHERE id=? FOR UPDATE');$q->execute([$id]);$account=$q->fetch(PDO::FETCH_ASSOC);if(!$account||operationalFind($pdo,$id))throw new RuntimeException('account missing or active');
      if(in_array($act,['invite_save','invite_save_send'],true))invitationEdit($pdo,$admin,$id,['username'=>$_POST['new_username']??null,'email'=>$_POST['new_email']??null,'role'=>'operational_admin']);
      if($act==='invite_revoke'){$q=$pdo->prepare('DELETE FROM fvp_account_invites WHERE account_id=?');$q->execute([$id]);}
      if(in_array($act,['invite_send','invite_save_send'],true)){
       $q=$pdo->prepare('SELECT email FROM fvp_pending_accounts WHERE id=?');$q->execute([$id]);$recipient=$q->fetchColumn();
-      throw new RuntimeException('activation not available');
+      $url=invitationIssue($pdo,$id,$recipient,$activationBase);
      }
      $pdo->commit();$message='Modifica registrata.';
      if($url!==null){
@@ -338,8 +340,9 @@ try{
   }else{$message='Richiesta non valida o attivazione scaduta.';}
  }
 }catch(Throwable $ex){$view='locked';http_response_code(503);$message='Configurazione non disponibile o tentativi temporaneamente limitati. Nessun dettaglio riservato viene mostrato.';}
+if($view==='login'&&isset($_SESSION['activation_error'])){$message=$_SESSION['activation_error'];unset($_SESSION['activation_error']);}
 if($view==='login'&&($_SESSION['profile_notice']??false)){unset($_SESSION['profile_notice']);$message='Profilo aggiornato. Accedi nuovamente con le credenziali attuali.';}
-if($view==='dashboard'){$backendRole=legacyBackendRole($admin);$requestedSection=$_GET['section']??'home';if(!is_string($requestedSection)||($permission=backendSectionPermission($requestedSection))===null||!roleAllows($backendRole,$permission)){http_response_code(403);exit('Sezione non autorizzata.');}if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);$adminProfile=[];$pendingAccounts=[];if(in_array($_GET['section']??null,['users','profile'],true)){$pendingAccounts=$pdo->query('SELECT p.id,p.username,p.email,p.role_id,p.created_at,i.issued_at,i.expires_at,i.delivery,i.recipient FROM fvp_pending_accounts p LEFT JOIN fvp_account_invites i ON i.account_id=p.id ORDER BY p.id')->fetchAll(PDO::FETCH_ASSOC);$adminProfile=$pdo->query('SELECT first_name,last_name,phone,updated_at FROM fvp_admin_profile WHERE admin_id=1')->fetch(PDO::FETCH_ASSOC)?:[];if(isset($_SESSION['users_notice'])){$message=$_SESSION['users_notice'];unset($_SESSION['users_notice']);}}$smtpPublic=null;$smtpError=false;if(isset($act)&&in_array($act,['smtp_save','smtp_test'],true))$_GET['section']='smtp';if(($_GET['section']??null)==='smtp'){try{$smtpPublic=smtpLoad($dir);if($smtpPublic!==null)unset($smtpPublic['password']);}catch(Throwable $ex){$smtpError=true;}}$securityEvents=[];$activeSessions=[];if(($_GET['section']??null)==='security'){$securityEvents=$pdo->query('SELECT created_at,event,outcome FROM fvp_security_audit ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT id,created_at,last_seen FROM fvp_security_sessions WHERE fingerprint=? ORDER BY last_seen DESC');$q->execute([authFingerprint($admin)]);$activeSessions=$q->fetchAll(PDO::FETCH_ASSOC);}require __DIR__.'/dashboard-view.php';exit;}
+if($view==='dashboard'){$backendRole=legacyBackendRole($admin);$requestedSection=$_GET['section']??'home';if(!is_string($requestedSection)||($permission=backendSectionPermission($requestedSection))===null||!roleAllows($backendRole,$permission)){http_response_code(403);exit('Sezione non autorizzata.');}if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);$adminProfile=[];$pendingAccounts=[];if(in_array($_GET['section']??null,['users','profile'],true)){$pendingAccounts=$pdo->query('SELECT p.id,p.username,p.email,p.role_id,p.created_at,i.issued_at,i.expires_at,i.delivery,i.recipient,a.activated_at FROM fvp_pending_accounts p LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_operational_auth a ON a.account_id=p.id ORDER BY p.id')->fetchAll(PDO::FETCH_ASSOC);$adminProfile=$pdo->query('SELECT first_name,last_name,phone,updated_at FROM fvp_admin_profile WHERE admin_id=1')->fetch(PDO::FETCH_ASSOC)?:[];if(isset($_SESSION['users_notice'])){$message=$_SESSION['users_notice'];unset($_SESSION['users_notice']);}}$smtpPublic=null;$smtpError=false;if(isset($act)&&in_array($act,['smtp_save','smtp_test'],true))$_GET['section']='smtp';if(($_GET['section']??null)==='smtp'){try{$smtpPublic=smtpLoad($dir);if($smtpPublic!==null)unset($smtpPublic['password']);}catch(Throwable $ex){$smtpError=true;}}$securityEvents=[];$activeSessions=[];if(($_GET['section']??null)==='security'){$securityEvents=$pdo->query('SELECT created_at,event,outcome FROM fvp_security_audit ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT id,created_at,last_seen FROM fvp_security_sessions WHERE fingerprint=? ORDER BY last_seen DESC');$q->execute([authFingerprint($admin)]);$activeSessions=$q->fetchAll(PDO::FETCH_ASSOC);}require __DIR__.'/dashboard-view.php';exit;}
 ?>
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><?php if(in_array($view,['enroll','reset_mfa'],true)):?><script defer src="./totp-qr-v1.js"></script><?php endif;?></head><body><main><article><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=e(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','master_proof'=>'Recupero straordinario','reset_mfa'=>'Recupero: nuovo Authenticator','reset_save'=>'Salva nuova Recovery Key','login'=>'Accesso riservato','dashboard'=>'Dashboard',default=>'Prima configurazione'})?></h1>
 <?php if($message!==''):?><p class="status"><?=e($message)?></p><?php endif;?>
