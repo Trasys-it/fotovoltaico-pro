@@ -1,7 +1,7 @@
 name: Backend activation staging
 on:
   push:
-    branches: [feature/webcore-ui-02382]
+    branches: [feature/backend-auth-label-02383]
 permissions:
   contents: read
 concurrency:
@@ -28,6 +28,8 @@ jobs:
           php -l backend/activation-error.php
           php -l backend/operational-view.php
           php tests/operational-auth.php
+          php -l backend/authenticator-label.php
+          php tests/authenticator-label.php
           php -l backend/smtp-core.php
           php tests/smtp.php
           php -l backend/recovery-guide.php
@@ -78,7 +80,7 @@ jobs:
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
-          for file in smtp-core.php rbac-core.php account-provision.php account-invite.php operational-auth.php activation-view.php activation-error.php operational-view.php invite-notice-v02381.js webcore-ui-v100.css webcore-ui-v100.js dashboard-view.php totp-qr-v1.js index.php; do
+          for file in smtp-core.php rbac-core.php account-provision.php account-invite.php authenticator-label.php operational-auth.php activation-view.php activation-error.php operational-view.php invite-notice-v02381.js webcore-ui-v100.css webcore-ui-v100.js dashboard-view.php totp-qr-v1.js index.php; do
             curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$file" "ftp://$FTP_SERVER:21/backend/$file"
           done
           test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
