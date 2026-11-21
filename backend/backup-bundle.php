@@ -40,6 +40,10 @@ function twcBundleVerify($in):array{
   $tag=twcBundleRead($in,1);
   $size=unpack('N',twcBundleRead($in,4))[1];if($size>TWC_BUNDLE_MAX_CHUNK)throw new RuntimeException('bundle frame too large');
   $payload=twcBundleRead($in,$size);
+  if($tag==='E'&&$section==='E'&&$size===0){
+   if(fread($in,1)!==''||!feof($in))throw new RuntimeException('bundle trailing data');
+   return $out;
+  }
   if($tag===$section){
    if($size===0)throw new RuntimeException('bundle empty frame');
    hash_update($digest,$payload);$length+=$size;continue;
@@ -51,10 +55,6 @@ function twcBundleVerify($in):array{
    $out[$section==='#'?'unknown':($section==='D'?'database':'files')]=$actual;
    $section=$section==='D'?'F':'E';
    $digest=hash_init('sha256');$length=0;continue;
-  }
-  if($tag==='E'&&$section==='E'&&$size===0){
-   if(fread($in,1)!==''||!feof($in))throw new RuntimeException('bundle trailing data');
-   return $out;
   }
   throw new RuntimeException('bundle unexpected section');
  }
