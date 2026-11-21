@@ -1,0 +1,19 @@
+name: TWC isolated restore preview
+on:
+  push:
+    branches: [feature/backup-isolated-restore-0243]
+  pull_request:
+    paths: ['backend/backup-restore-preview.php','tests/backup-restore-preview.php','.github/workflows/backup-restore-preview-ci.yml']
+permissions:
+  contents: read
+jobs:
+  restore-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect, reject tampering and extract to isolated fixture
+        run: |
+          php -l backend/backup-restore-preview.php
+          php -l tests/backup-restore-preview.php
+          php tests/backup-restore-preview.php
