@@ -14,8 +14,8 @@ try{
  if(str_contains($cipher,'password')||$summary['bytes']<50)throw new RuntimeException('ciphertext');
  rewind($target);if(twcBackupVerify($target,$keys['recovery'])!==$summary)throw new RuntimeException('db verify');
  fclose($target);
- $plaintext=implode('',iterator_to_array(twcDbSnapshotParts($pdo,$prefix)));
- if(!str_starts_with($plaintext,TWC_DB_FORMAT))throw new RuntimeException('format');
+ $plaintext=implode('',iterator_to_array(twcDbSnapshotParts($pdo,$prefix),false));
+ if(!str_starts_with($plaintext,TWC_DB_FORMAT)||!str_contains($plaintext,'"type":"end"'))throw new RuntimeException('format');
  $rows=array_map(static fn($line)=>json_decode($line,true,512,JSON_THROW_ON_ERROR),array_filter(explode("\n",substr($plaintext,strlen(TWC_DB_FORMAT)))));
  $data=array_values(array_filter($rows,static fn($r)=>$r['type']==='row'));
  if(count($data)!==2||base64_decode($data[0]['values'][2])!=="password\0binary"||$data[1]['values'][2]!==null)throw new RuntimeException('rows');
