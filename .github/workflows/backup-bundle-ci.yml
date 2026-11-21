@@ -1,0 +1,19 @@
+name: TWC backup bundle synthetic tests
+on:
+  push:
+    branches: [feature/backup-bundle-0242]
+  pull_request:
+    paths: ['backend/backup-bundle.php','tests/backup-bundle.php','.github/workflows/backup-bundle-ci.yml']
+permissions:
+  contents: read
+jobs:
+  test-bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate bundle and authenticated encryption
+        run: |
+          php -m | grep -i sodium
+          php -l backend/backup-bundle.php
+          php tests/backup-bundle.php
