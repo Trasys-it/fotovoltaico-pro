@@ -17,4 +17,7 @@ jobs:
           php -m | grep -i sodium
           php -m | grep -i zip
           php -l backend/plugin-manager.php
+          php -l backend/index.php
+          php -l backend/dashboard-view.php
+          php -l backend/rbac-core.php
           php tests/plugin-manager.php

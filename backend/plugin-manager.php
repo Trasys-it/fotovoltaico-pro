@@ -71,12 +71,14 @@ function twcPluginPlanZip(string $zipPath,string $signatureBase64,string $truste
 function twcPluginInstallZip(string $root,string $zipPath,string $signatureBase64,string $trustedPublicBase64):array{
  $root=twcPluginStorage($root);
  $plan=twcPluginPlanZip($zipPath,$signatureBase64,$trustedPublicBase64);$id=$plan['manifest']['id'];
+ if($id==='twc-backend'||str_starts_with($id,'twc-core-'))throw new RuntimeException('reserved plugin id');
  $lock=fopen($root.'/.lock','c+b');if(!$lock)throw new RuntimeException('plugin lock');
  try{
   if(!flock($lock,LOCK_EX|LOCK_NB))throw new RuntimeException('plugin manager busy');
   if(file_exists($root.'/packages/'.$id)||file_exists($root.'/disabled/'.$id))throw new RuntimeException('plugin already registered');
   $temp=$root.'/staging/'.$id.'-'.bin2hex(random_bytes(8));
   if(!mkdir($temp,0700))throw new RuntimeException('plugin staging');
+  if(!hash_equals($plan['digest'],hash_file('sha256',$zipPath)))throw new RuntimeException('plugin zip changed');
   $zip=new ZipArchive();if($zip->open($zipPath)!==true)throw new RuntimeException('plugin zip reopen');
   try{
    foreach($plan['files'] as $entry){
@@ -94,6 +96,7 @@ function twcPluginInstallZip(string $root,string $zipPath,string $signatureBase6
    $metadata=['manifest'=>$plan['manifest'],'archive_sha256'=>$plan['digest'],'enabled'=>false,'installed_utc'=>gmdate('c')];
    $state=json_encode($metadata,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
    if(file_put_contents($temp.'/.twc-state.json',$state,LOCK_EX)===false||!chmod($temp.'/.twc-state.json',0600))throw new RuntimeException('plugin metadata');
+   if(!hash_equals($plan['digest'],hash_file('sha256',$zipPath)))throw new RuntimeException('plugin zip changed during extraction');
    if(!rename($temp,$root.'/disabled/'.$id))throw new RuntimeException('plugin publish');
   }finally{$zip->close();if(is_dir($temp))twcPluginDeleteTree($temp);}
   return $metadata;
@@ -126,4 +129,27 @@ function twcPluginList(string $root):array{
   }
  }
  ksort($list);return $list;
+}
+
+function twcPluginPrepareStorage(string $root):string{
+ if(is_link($root))throw new RuntimeException('plugin root symlink');
+ if(!is_dir($root)&&!mkdir($root,0700))throw new RuntimeException('plugin root create');
+ if((fileperms($root)&0777)!==0700)throw new RuntimeException('plugin root permissions');
+ return twcPluginStorage($root);
+}
+function twcPluginRemoveDisabled(string $root,string $id):void{
+ $root=twcPluginStorage($root);$id=twcPluginId($id);
+ if($id==='twc-backend'||str_starts_with($id,'twc-core-'))throw new RuntimeException('protected plugin');
+ $lock=fopen($root.'/.lock','c+b');if(!$lock)throw new RuntimeException('plugin lock');
+ try{
+  if(!flock($lock,LOCK_EX|LOCK_NB))throw new RuntimeException('plugin busy');
+  $source=$root.'/disabled/'.$id;
+  if(!is_dir($source)||is_link($source)||is_dir($root.'/packages/'.$id))throw new RuntimeException('plugin not safely removable');
+  $state=json_decode(file_get_contents($source.'/.twc-state.json'),true,16,JSON_THROW_ON_ERROR);
+  if(($state['manifest']['id']??null)!==$id||($state['enabled']??null)!==false)throw new RuntimeException('plugin enabled or invalid');
+  $quarantine=$root.'/staging/quarantine-'.$id.'-'.bin2hex(random_bytes(8));
+  if(!rename($source,$quarantine))throw new RuntimeException('plugin quarantine');
+  // Failure after quarantine leaves data recoverable by authorized server owner.
+  twcPluginDeleteTree($quarantine);
+ }finally{flock($lock,LOCK_UN);fclose($lock);}
 }

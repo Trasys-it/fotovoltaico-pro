@@ -17,12 +17,14 @@ try{
  $res=twcPluginInstallZip($root,$file,$signature,$public);
  checkPlugin($res['enabled']===false&&is_file($root.'/disabled/example-plugin/src/entry.php'),'installed disabled');
  checkPlugin(twcPluginList($root)['example-plugin']['state']==='disabled','registry');
+ rejectsPlugin(fn()=>twcPluginRemoveDisabled($root,'twc-backend'),'protected');
  rejectsPlugin(fn()=>twcPluginInstallZip($root,$file,$signature,$public),'duplicate');
  rejectsPlugin(fn()=>twcPluginPlanZip($file,base64_encode(random_bytes(64)),$public),'bad signature');
  [$bad,$badSig]=signedPluginZip($root,['twc-plugin.json'=>$manifest,'src/entry.php'=>'<?php return true;','../escape.php'=>'evil'],$private);
  rejectsPlugin(fn()=>twcPluginPlanZip($bad,$badSig,$public),'path traversal');unlink($bad);
  [$bad,$badSig]=signedPluginZip($root,['twc-plugin.json'=>$manifest,'src/entry.php'=>'<?php return true;','other.php'=>'evil'],$private);
  rejectsPlugin(fn()=>twcPluginPlanZip($bad,$badSig,$public),'unexpected root');unlink($bad);
+ twcPluginRemoveDisabled($root,'example-plugin');checkPlugin(twcPluginList($root)===[],'removed disabled');
 }finally{
  unlink($file);
  foreach(['disabled/example-plugin','disabled','packages','staging'] as $p){$dir=$root.'/'.$p;if(is_dir($dir))twcPluginDeleteTree($dir);}

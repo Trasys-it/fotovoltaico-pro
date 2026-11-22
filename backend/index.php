@@ -14,6 +14,7 @@ require __DIR__.'/i18n.php';
 header('Content-Language: '.webCoreLanguage());
 require __DIR__.'/smtp-core.php';
 require __DIR__.'/rbac-core.php';
+require __DIR__.'/plugin-manager.php';
 require __DIR__.'/account-provision.php';
 require __DIR__.'/account-invite.php';
 require __DIR__.'/operational-auth.php';
@@ -118,10 +119,39 @@ try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
   if($act==='logout'){if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);auditEvent($pdo,'logout','success');}$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke'],true))throw new RuntimeException('action');
+  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','plugin_prepare','plugin_install','plugin_remove','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke'],true))throw new RuntimeException('action');
   if($view==='dashboard'){
    $permission=is_string($act)?backendActionPermission($act):null;
    if($permission===null||!roleAllows(legacyBackendRole($admin),$permission)){auditEvent($pdo,'authorization_denied','failure');http_response_code(403);exit('Operazione non autorizzata.');}
+  }
+  if(in_array($act,['plugin_prepare','plugin_install','plugin_remove'],true)){
+   $_GET['section']='plugins';
+   $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
+   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
+   $success=false;$notice='Autenticazione errata.';
+   if($step!==null){
+    $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');
+    $q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher']]);
+    if($q->rowCount()===1){
+     try{
+      $root=$dir.'/plugins';
+      if($act==='plugin_prepare'){twcPluginPrepareStorage($root);$notice='Cartella privata plugin predisposta.';}
+      elseif($act==='plugin_remove'){
+       if(($_POST['confirm']??null)!=='yes')throw new RuntimeException('confirmation');
+       twcPluginRemoveDisabled($root,$_POST['plugin_id']??'');$notice='Plugin non attivo rimosso.';
+      }else{
+       $pubFile=$dir.'/plugins-signing-public.key';
+       if(!is_file($pubFile)||is_link($pubFile)||!is_readable($pubFile))throw new RuntimeException('trusted signing key absent');
+       $upload=$_FILES['plugin_zip']??null;
+       if(!is_array($upload)||($upload['error']??null)!==UPLOAD_ERR_OK||!is_uploaded_file($upload['tmp_name'])||($upload['size']??0)>TWC_PLUGIN_MAX_ZIP)throw new RuntimeException('upload');
+       $public=trim(file_get_contents($pubFile));
+       twcPluginInstallZip($root,$upload['tmp_name'],(string)($_POST['plugin_signature']??''),$public);$notice='Pacchetto verificato e installato in stato inattivo.';
+      }
+      $success=true;
+     }catch(Throwable $ex){error_log('TWC plugin management failure '.get_class($ex));$notice='Operazione plugin non riuscita. Controlla le condizioni di sicurezza e il pacchetto.';}
+    }
+   }
+   auditEvent($pdo,$act,$success?'success':'failure');$_SESSION['plugin_notice']=$notice;header('Location: ./?section=plugins',true,303);exit;
   }
   if(!in_array($act,['download','confirm_recovery','mfa_cancel','reset_download','reset_cancel','master_cancel'],true))limitAttempt($dir);
   if(in_array($act,['invite_save','invite_send','invite_save_send','invite_revoke'],true)&&$admin&&$view==='dashboard'){
@@ -357,7 +387,11 @@ try{
 }catch(Throwable $ex){$view='unavailable';http_response_code(503);error_log('FVP backend startup/operation failure: '.get_class($ex).' code '.preg_replace('/[^A-Za-z0-9]/','',(string)$ex->getCode()));$message='Servizio temporaneamente non disponibile. Non ripetere la configurazione iniziale.';}
 if($view==='login'&&isset($_SESSION['activation_error'])){$message=$_SESSION['activation_error'];unset($_SESSION['activation_error']);}
 if($view==='login'&&($_SESSION['profile_notice']??false)){unset($_SESSION['profile_notice']);$message='Profilo aggiornato. Accedi nuovamente con le credenziali attuali.';}
-if($view==='dashboard'){$backendRole=legacyBackendRole($admin);$requestedSection=$_GET['section']??'home';if(!is_string($requestedSection)||($permission=backendSectionPermission($requestedSection))===null||!roleAllows($backendRole,$permission)){http_response_code(403);exit('Sezione non autorizzata.');}if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);$adminProfile=[];$pendingAccounts=[];if(in_array($_GET['section']??null,['users','profile'],true)){$pendingAccounts=$pdo->query('SELECT p.id,p.username,p.email,p.role_id,p.created_at,i.issued_at,i.expires_at,i.delivery,i.recipient,a.activated_at,COALESCE(s.status,\'active\') status FROM fvp_pending_accounts p LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id ORDER BY p.id')->fetchAll(PDO::FETCH_ASSOC);$adminProfile=$pdo->query('SELECT first_name,last_name,phone,updated_at FROM fvp_admin_profile WHERE admin_id=1')->fetch(PDO::FETCH_ASSOC)?:[];if(isset($_SESSION['users_notice'])){$message=$_SESSION['users_notice'];unset($_SESSION['users_notice']);}}$smtpPublic=null;$smtpError=false;if(isset($act)&&in_array($act,['smtp_save','smtp_test'],true))$_GET['section']='smtp';if(($_GET['section']??null)==='smtp'){if(isset($_SESSION['smtp_outcome'])){$smtpOutcome=$_SESSION['smtp_outcome'];unset($_SESSION['smtp_outcome']);}try{$smtpPublic=smtpLoad($dir);if($smtpPublic!==null)unset($smtpPublic['password']);}catch(Throwable $ex){$smtpError=true;}}$securityEvents=[];$activeSessions=[];if(($_GET['section']??null)==='security'){$securityEvents=$pdo->query('SELECT created_at,event,outcome FROM fvp_security_audit ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT id,created_at,last_seen FROM fvp_security_sessions WHERE fingerprint=? ORDER BY last_seen DESC');$q->execute([authFingerprint($admin)]);$activeSessions=$q->fetchAll(PDO::FETCH_ASSOC);}require __DIR__.'/dashboard-view.php';exit;}
+if($view==='dashboard'){$backendRole=legacyBackendRole($admin);$requestedSection=$_GET['section']??'home';if(!is_string($requestedSection)||($permission=backendSectionPermission($requestedSection))===null||!roleAllows($backendRole,$permission)){http_response_code(403);exit('Sezione non autorizzata.');}if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);$adminProfile=[];$pendingAccounts=[];if(in_array($_GET['section']??null,['users','profile'],true)){$pendingAccounts=$pdo->query('SELECT p.id,p.username,p.email,p.role_id,p.created_at,i.issued_at,i.expires_at,i.delivery,i.recipient,a.activated_at,COALESCE(s.status,\'active\') status FROM fvp_pending_accounts p LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id ORDER BY p.id')->fetchAll(PDO::FETCH_ASSOC);$adminProfile=$pdo->query('SELECT first_name,last_name,phone,updated_at FROM fvp_admin_profile WHERE admin_id=1')->fetch(PDO::FETCH_ASSOC)?:[];if(isset($_SESSION['users_notice'])){$message=$_SESSION['users_notice'];unset($_SESSION['users_notice']);}}$smtpPublic=null;$smtpError=false;if(isset($act)&&in_array($act,['smtp_save','smtp_test'],true))$_GET['section']='smtp';if(($_GET['section']??null)==='smtp'){if(isset($_SESSION['smtp_outcome'])){$smtpOutcome=$_SESSION['smtp_outcome'];unset($_SESSION['smtp_outcome']);}try{$smtpPublic=smtpLoad($dir);if($smtpPublic!==null)unset($smtpPublic['password']);}catch(Throwable $ex){$smtpError=true;}}$pluginRows=[];$pluginNotice=null;$pluginStorageReady=false;$pluginSigningReady=false;if(($_GET['section']??null)==='plugins'){
+ $pluginStorageReady=is_dir($dir.'/plugins');$pluginSigningReady=is_file($dir.'/plugins-signing-public.key');
+ if(isset($_SESSION['plugin_notice'])){$pluginNotice=$_SESSION['plugin_notice'];unset($_SESSION['plugin_notice']);}
+ if($pluginStorageReady)try{$pluginRows=twcPluginList($dir.'/plugins');}catch(Throwable $ex){$pluginNotice='Archivio plugin non disponibile: verifica permessi e struttura.';}
+ }$securityEvents=[];$activeSessions=[];if(($_GET['section']??null)==='security'){$securityEvents=$pdo->query('SELECT created_at,event,outcome FROM fvp_security_audit ORDER BY id DESC LIMIT 100')->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT id,created_at,last_seen FROM fvp_security_sessions WHERE fingerprint=? ORDER BY last_seen DESC');$q->execute([authFingerprint($admin)]);$activeSessions=$q->fetchAll(PDO::FETCH_ASSOC);}require __DIR__.'/dashboard-view.php';exit;}
 ?>
 <!doctype html><html lang="<?=webCoreLanguage()?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Fotovoltaico Pro</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="./backend.css"><link rel="stylesheet" href="./responsive-v1.css"><?php if(in_array($view,['enroll','reset_mfa'],true)):?><script defer src="./totp-qr-v1.js"></script><?php endif;?><link rel="stylesheet" href="./auth-feedback-v1.css"><script defer src="./auth-feedback-v1.js"></script></head><body><main><article><?php authErrorDialog();?><img src="/favicon.svg" width="80" height="80" alt=""><p class="eyebrow">FOTOVOLTAICO PRO · CONTROL PANEL</p><h1><?=te(match($view){'token'=>'Attivazione amministratore','enroll'=>'Crea amministratore','rotate'=>'Aggiornamento Recovery Key','recovery'=>'Chiavi di recupero','master_proof'=>'Recupero straordinario','reset_mfa'=>'Recupero: nuovo Authenticator','reset_save'=>'Salva nuova Recovery Key','login'=>'Accesso riservato','dashboard'=>'Dashboard','unavailable'=>'Servizio non disponibile',default=>'Prima configurazione'})?></h1>
 <?php if($message!==''):?><p class="status"><?=te($message)?></p><?php endif;?>
