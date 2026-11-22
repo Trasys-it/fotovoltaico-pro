@@ -20,4 +20,5 @@ jobs:
           php -l backend/index.php
           php -l backend/dashboard-view.php
           php -l backend/rbac-core.php
+          php tests/plugin-dashboard.php
           php tests/plugin-manager.php
