@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Central policy: permissions are explicit, never inferred from rank or menu visibility.
 function roleCatalog():array{return [
- 'technical_admin'=>['Amministratore Tecnico',['dashboard.view','profile.self','users.directory','users.technical.manage','users.operational.provision','smtp.manage','backup.manage','staging.manage','updates.manage','security.manage','settings.technical']],
+ 'technical_admin'=>['Amministratore Tecnico',['dashboard.view','profile.self','users.directory','users.technical.manage','users.operational.provision','smtp.manage','backup.manage','plugins.manage','staging.manage','updates.manage','security.manage','settings.technical']],
  'operational_admin'=>['Amministratore Operativo',['dashboard.view','profile.self','users.directory','users.operational.manage','posts.manage','posts.publish','pages.manage','media.manage','seo.manage','analytics.view','ai.manage','commerce.manage','retail.manage','crm.manage','settings.operational']],
  'editorial_manager'=>['Responsabile editoriale',['dashboard.view','profile.self','posts.review','media.manage']],
  'editor'=>['Editor',['dashboard.view','profile.self','posts.draft','media.upload']],
@@ -24,11 +24,11 @@ function roleCatalog():array{return [
 ];}
 function roleAllows(string $role,string $permission):bool{return in_array($permission,roleCatalog()[$role][1]??[],true);}
 function backendSectionPermission(string $section):?string{return [
- 'home'=>'dashboard.view','profile'=>'profile.self','users'=>'users.directory','smtp'=>'smtp.manage','backup'=>'backup.manage','staging'=>'staging.manage','updates'=>'updates.manage','security'=>'security.manage','settings'=>'settings.technical',
+ 'home'=>'dashboard.view','profile'=>'profile.self','users'=>'users.directory','smtp'=>'smtp.manage','backup'=>'backup.manage','plugins'=>'plugins.manage','staging'=>'staging.manage','updates'=>'updates.manage','security'=>'security.manage','settings'=>'settings.technical',
  'posts'=>'posts.manage','pages'=>'pages.manage','media'=>'media.manage','seo'=>'seo.manage','analytics'=>'analytics.view','ai'=>'ai.manage','commerce'=>'commerce.manage'
  ][$section]??null;}
 function backendActionPermission(string $action):?string{return [
- 'logout'=>'profile.self','invite_save'=>'users.operational.provision','invite_send'=>'users.operational.provision','invite_save_send'=>'users.operational.provision','invite_revoke'=>'users.operational.provision','operational_provision'=>'users.operational.provision','admin_profile_save'=>'users.technical.manage','change_password'=>'profile.self','change_email'=>'profile.self','mfa_begin'=>'profile.self','mfa_finish'=>'profile.self','mfa_cancel'=>'profile.self','smtp_save'=>'smtp.manage','smtp_test'=>'smtp.manage','revoke_others'=>'security.manage'
+ 'plugin_prepare'=>'plugins.manage','plugin_install'=>'plugins.manage','plugin_remove'=>'plugins.manage','logout'=>'profile.self','invite_save'=>'users.operational.provision','invite_send'=>'users.operational.provision','invite_save_send'=>'users.operational.provision','invite_revoke'=>'users.operational.provision','operational_provision'=>'users.operational.provision','admin_profile_save'=>'users.technical.manage','change_password'=>'profile.self','change_email'=>'profile.self','mfa_begin'=>'profile.self','mfa_finish'=>'profile.self','mfa_cancel'=>'profile.self','smtp_save'=>'smtp.manage','smtp_test'=>'smtp.manage','revoke_others'=>'security.manage'
  ][$action]??null;}
 // Transitional identity adapter: only the existing verified singleton may enter the legacy dashboard.
 // Do not derive role from request/session input. Future identities need their own authenticated adapter.

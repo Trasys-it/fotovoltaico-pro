@@ -1,0 +1,24 @@
+name: TWC plugin package validation
+on:
+  push:
+    branches: [feature/twc-plugin-manager-0250]
+  pull_request:
+    paths: ['backend/plugin-manager.php','tests/plugin-manager.php','docs/twc-plugin-architecture.md','plugins/twc-backend/twc-plugin.json','.github/workflows/plugin-manager-ci.yml']
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP Zip and Sodium
+        run: |
+          php -m | grep -i sodium
+          php -m | grep -i zip
+          php -l backend/plugin-manager.php
+          php -l backend/index.php
+          php -l backend/dashboard-view.php
+          php -l backend/rbac-core.php
+          php tests/plugin-dashboard.php
+          php tests/plugin-manager.php
