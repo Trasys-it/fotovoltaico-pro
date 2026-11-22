@@ -1,0 +1,60 @@
+name: TWC plugin manager staging deployment
+on:
+  push:
+    branches: [deploy/plugin-manager-staging-0250]
+permissions:
+  contents: read
+concurrency:
+  group: staging-homepage
+  cancel-in-progress: false
+jobs:
+  plugin-manager-staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint and isolated security tests
+        run: |
+          php -l backend/index.php
+          php -l backend/plugin-manager.php
+          php -l backend/dashboard-view.php
+          php -l backend/rbac-core.php
+          php tests/plugin-manager.php
+          php tests/plugin-dashboard.php
+          php tests/login-render.php
+      - name: Backup and deploy changed PHP files via protected explicit FTPS
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_STAGING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
+          test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
+          backup="$(mktemp -d)"
+          chmod 700 "$backup"
+          files="rbac-core.php dashboard-view.php index.php"
+          rollback() {
+            code=$?
+            if [ "$code" -ne 0 ]; then
+              echo "Deploy failed; attempting rollback from preserved staging files."
+              for f in $files; do
+                if [ -s "$backup/$f" ]; then
+                  curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "$backup/$f" "ftp://$FTP_SERVER:21/backend/$f" || true
+                fi
+              done
+            fi
+            rm -rf "$backup"
+          }
+          trap rollback EXIT
+          for f in $files; do
+            curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --output "$backup/$f" "ftp://$FTP_SERVER:21/backend/$f"
+            test -s "$backup/$f"
+          done
+          curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file backend/plugin-manager.php "ftp://$FTP_SERVER:21/backend/plugin-manager.php"
+          for f in $files; do
+            curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file "backend/$f" "ftp://$FTP_SERVER:21/backend/$f"
+          done
+          test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/backend/)" = 401
+          echo "Files distributed. Protected HTTP check passed; authenticated UI requires user verification."
