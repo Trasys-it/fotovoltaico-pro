@@ -1,1 +1,0 @@
-SMTP test and save report a native dialog with OK and visible status fallback. Successful saves and all standalone tests redirect once to prevent repeating mail when refreshing; failed saves retain non-secret draft fields. SMTP acceptance is not delivery. No changes to stored credentials or schema. Browser and delivery validation pending; staging only.

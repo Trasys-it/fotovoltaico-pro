@@ -1,1 +1,0 @@
-Optional sender display name in encrypted SMTP configuration. Existing configurations default to empty without migration. Shared SMTP sender validates and encodes names, rejects control characters; envelope address remains unchanged. Save requires existing successful SMTP test. Real mailbox display requires manual test. Backup implementation pending. Staging only.
