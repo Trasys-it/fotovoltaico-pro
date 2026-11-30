@@ -1,4 +1,4 @@
-name: FCC 0.1 isolated staging preview
+name: FCC 0.2 Solar Geography staging
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,10 +35,17 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.1'));
+          assert(html.includes('FCC 0.2'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
+      - name: Import pinned municipality data and lint solar endpoint
+        run: |
+          curl -fLsS --max-time 60 https://raw.githubusercontent.com/RP92/comuni-italiani/e0df3f548dc8ef94e0d30fba69bb5344858ab26f/data/comuni.json -o /tmp/fcc-towns.json
+          node scripts/fcc-import-towns.mjs /tmp/fcc-towns.json
+          curl -fLsS --max-time 30 https://raw.githubusercontent.com/RP92/comuni-italiani/e0df3f548dc8ef94e0d30fba69bb5344858ab26f/LICENSE-DATA -o fcc-release/comuni-license-v1.txt
+          php -l fcc-runtime/solar-fsg-v1.php
+          cp fcc-runtime/solar-fsg-v1.php fcc-release/
       - name: Browser smoke test of exact release
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1
@@ -54,7 +61,12 @@ jobs:
           try {
             const page=await browser.newPage();
             const errors=[];page.on('pageerror',e=>errors.push(e.message));
+            await page.route('**/solar-fsg-v1.php?*',route=>route.fulfill({json:{annual:1200,tilt:35,az:180,monthly:Array(12).fill(100),date:'fixture',cached:false}}));
             await page.goto('http://127.0.0.1:8765/');
+            await page.locator('#town-search').fill('Bergamo');
+            await page.locator('#town').selectOption({label:'Bergamo (BG) · Lombardia'});
+            await page.waitForFunction(()=>document.querySelector('input[name=yield]').value==='1200');
+            assert.match(await page.locator('#geo-values').innerText(),/35°/);
             const fill=async values=>{for(const [k,v] of Object.entries(values))await page.locator('input[name="'+k+'"]').fill(String(v));};
             const next=()=>page.locator('#next').click();
             await next();
@@ -70,7 +82,7 @@ jobs:
             assert.deepEqual(errors,[]);
           } finally {await browser.close();}
           NODE
-      - name: Deploy only new FCC directory after preflight
+      - name: Update only FCC with preserved rollback
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
@@ -82,12 +94,27 @@ jobs:
           for path in / /backend/ /fcc/; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          listing="$(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60 --user "$FTP_USERNAME:$FTP_PASSWORD" --list-only "ftp://$FTP_SERVER:21/")"
-          if printf '%s\n' "$listing" | tr -d '\r' | grep -Eq '(^|/)fcc/?$'; then
-            echo 'FCC directory exists; refusing overwrite.'; exit 1
-          fi
-          curl --fail --silent --show-error --ssl-reqd --ftp-create-dirs --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD" --upload-file fcc-release/index.html "ftp://$FTP_SERVER:21/fcc/index.html"
-          curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60 --user "$FTP_USERNAME:$FTP_PASSWORD" --output /tmp/fcc-upload.html "ftp://$FTP_SERVER:21/fcc/index.html"
-          cmp fcc-release/index.html /tmp/fcc-upload.html
-          test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/fcc/)" = 401
-          echo 'FCC uploaded and byte-verified; authenticated browser verification remains manual.'
+          base="ftp://$FTP_SERVER:21/fcc/"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
+          "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
+          grep -q 'FCC 0.1' /tmp/fcc-old.html
+          listing=$("${ftp[@]}" --list-only "$base")
+          for f in comuni-fsg-v1.json comuni-license-v1.txt solar-fsg-v1.php; do
+            if printf '%s\n' "$listing" | tr -d '\r' | grep -Fxq "$f"; then echo 'New asset already exists; refusing overwrite'; exit 1; fi
+          done
+          changed=0
+          rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
+          trap rollback EXIT
+          for f in comuni-fsg-v1.json comuni-license-v1.txt solar-fsg-v1.php; do
+            "${ftp[@]}" --upload-file "fcc-release/$f" "$base$f"
+            "${ftp[@]}" --output /tmp/fcc-verify "$base$f"
+            cmp "fcc-release/$f" /tmp/fcc-verify
+          done
+          changed=1
+          "${ftp[@]}" --upload-file fcc-release/index.html "${base}index.html"
+          "${ftp[@]}" --output /tmp/fcc-verify "${base}index.html"
+          cmp fcc-release/index.html /tmp/fcc-verify
+          for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
+            test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
+          done
+          echo 'FCC 0.2 byte-verified; real authenticated PVGIS test still required.'
