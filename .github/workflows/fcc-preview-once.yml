@@ -1,4 +1,4 @@
-name: FCC 0.3.0 commercial flow
+name: FCC 0.3.1 comparison and purchase
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,7 +35,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.0'));
+          assert(html.includes('FCC 0.3.1'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -97,11 +97,23 @@ jobs:
             await next();
             await fill({area:600,sqm:5});await next();
             assert.match(await page.locator('#sizing').innerText(),/100 kWp/);
+            assert.match(await page.locator('#sizing').innerText(),/Fabbisogno annuo da bolletta/);
+            assert.equal(await page.locator('#sizing table thead th').count(),3);
             await next();
             await page.locator('select[name=cer]').selectOption('yes');
+            assert.equal(await page.locator('input[name=gseRate]').inputValue(),'0.08');
+            await fill({gseRate:.09,cerEffective:.03});
             await next();
-            await fill({unitCost:1000,maintenance:1000,batteryCost:500});await next();
-            await fill({months:120,rate:5,leaseRate:5,residual:1000});await next();
+            await fill({unitCost:1000,maintenance:1000,batteryCost:500});
+            assert.equal(await page.locator('#energy-money table thead th').count(),3);
+            assert.match(await page.locator('#energy-money').innerText(),/Rientro|rientro/);await next();
+            assert.equal(await page.locator('#purchase').inputValue(),'direct');
+            assert.equal(await page.locator('input[name=rate]').isDisabled(),true);
+            await page.locator('#purchase').selectOption('lease');
+            await fill({months:120,leaseRate:5,residual:1000});
+            await page.locator('#purchase').selectOption('finance');
+            assert.equal(await page.locator('input[name=leaseRate]').isDisabled(),true);
+            await fill({rate:5});await next();
             await page.locator('#calculate').click();
             await page.locator('#results').waitFor({state:'visible'});
             assert.equal(await page.locator('#cards article').count(),2);
@@ -126,7 +138,7 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.2.4' /tmp/fcc-old.html
+          grep -q 'FCC 0.3.0' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
@@ -137,4 +149,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.0 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.1 byte-verified; real authenticated PVGIS test still required.'

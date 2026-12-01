@@ -57,7 +57,8 @@ export function sizingAnalysis(p){
 }
 export function commercialAnalysis(p,s,storage=false,preview=false){
  const bill=billAnalysis(p),a=FCC_ASSUMPTIONS,v=storage?s.withStorage:{used:s.self,exported:s.exported,grid:s.grid};
- const saving=v.used*bill.price,gse=v.exported*a.gseRate,cer=p.cer==='yes'?v.exported*a.cerShare*a.cerRate:0;
+ const gseRate=p.gseRate==null?a.gseRate:read(p,'gseRate'),cerEffective=p.cerEffective==null?a.cerShare*a.cerRate:read(p,'cerEffective');
+ const saving=v.used*bill.price,gse=v.exported*gseRate,cer=p.cer==='yes'?v.exported*cerEffective:0;
  const grossBenefit=saving+gse+cer,maintenance=preview?0:read(p,'maintenance'),investment=preview?0:s.kwp*read(p,'unitCost')+(storage?s.capacity*read(p,'batteryCost'):0);
  if(!preview&&investment<=0)throw Error('Inserire il prezzo dell’impianto.');
  const benefit=grossBenefit-maintenance;
@@ -67,13 +68,13 @@ export function financeAnalysis(p,v){
  const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), rows=[];
  const fiscal=k=>p[k]===''||p[k]==null?null:read(p,k);
  const td=fiscal('taxDirect'),tf=fiscal('taxFinance'),tl=fiscal('taxLease');
- rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)],['Saldo operativo annuo acquisto (prima imposte)',eur(v.benefit)]);
- if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);
- if(p.months==='')return rows;
- const m=read(p,'months'),adv=read(p,'advance'),res=read(p,'residual');
+ if(!p.purchase||p.purchase==='direct'){rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)],['Saldo operativo annuo acquisto (prima imposte)',eur(v.benefit)]);if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);if(p.purchase==='direct')return rows;}
+ if(p.months==null||p.months===''){rows.push(['Condizioni di acquisto','Da definire']);return rows;}
+ const m=read(p,'months'),adv=read(p,'advance'),res=p.residual==null?0:read(p,'residual');
  if(!Number.isInteger(m)||m<=0||adv>v.investment)throw Error('Durata o anticipo non validi.');
  for(const [label,key,residual,tax] of [['Finanziamento','rate',0,tf],['Leasing','leaseRate',res,tl]]){
- if(p[key]==='')continue;
+ if(p.purchase&&p.purchase!==(key==='rate'?'finance':'lease'))continue;
+ if(p[key]==null||p[key]===''){rows.push([label+' - condizioni','Da definire']);continue;}
  const monthly=payment(v.investment-adv,read(p,key),m,residual);
  rows.push([label+' - rata/canone indicativo',eur(monthly)+'/mese'],[label+' - esborso complessivo (anticipo, rate, riscatto)',eur(adv+monthly*m+residual)],[label+' - saldo medio mensile durante le rate (prima imposte, anticipo e riscatto esclusi)',eur(v.benefit/12-monthly)],[label+' - beneficio fiscale annuo',tax===null?'Da verificare':eur(tax)]);
  if(tax!==null)rows.push([label+' - saldo mensile con beneficio fiscale ipotizzato',eur((v.benefit+tax)/12-monthly)]);
