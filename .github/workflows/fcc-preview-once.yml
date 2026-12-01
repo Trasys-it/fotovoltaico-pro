@@ -1,4 +1,4 @@
-name: FCC 0.3.1 comparison and purchase
+name: FCC 0.3.2 commercial 100 kWp limit
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,7 +35,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.1'));
+          assert(html.includes('FCC 0.3.2'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -95,7 +95,12 @@ jobs:
             await page.locator('#bill-mode').selectOption('quick');
             assert.equal(await page.locator('input[name=billFixed]').isDisabled(),true);
             await next();
-            await fill({area:600,sqm:5});await next();
+            await fill({area:600,sqm:5});
+            assert.equal(await page.locator('#over100').inputValue(),'no');
+            assert.equal(await page.locator('input[name=connectionCost]').isDisabled(),true);
+            await page.locator('#over100').selectOption('yes');
+            assert.equal(await page.locator('input[name=connectionCost]').isDisabled(),false);
+            await page.locator('#over100').selectOption('no');await next();
             assert.match(await page.locator('#sizing').innerText(),/100 kWp/);
             assert.match(await page.locator('#sizing').innerText(),/Fabbisogno annuo da bolletta/);
             assert.equal(await page.locator('#sizing table thead th').count(),3);
@@ -138,7 +143,7 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.3.0' /tmp/fcc-old.html
+          grep -q 'FCC 0.3.1' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
@@ -149,4 +154,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.1 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.2 byte-verified; real authenticated PVGIS test still required.'

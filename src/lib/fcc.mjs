@@ -43,7 +43,7 @@ const read=(p,k)=>{if(p[k]==null||String(p[k]).trim()===''||!Number.isFinite(Num
 export function sizingAnalysis(p){
  const consumption=read(p,'f1')+read(p,'f2')+read(p,'f3'),sqm=read(p,'sqm'),area=read(p,'area'),shade=read(p,'shade'),yieldKwh=read(p,'yield')*(1-shade/100);
  if(!consumption||!sqm||!area||yieldKwh<=0||shade>=100)throw Error('Verificare consumi, superficie e producibilità.');
- const needed=consumption/yieldKwh,max=area/sqm,kwp=Math.floor(Math.min(needed,max)*10)/10;
+ const needed=consumption/yieldKwh,max=area/sqm,limited=p.over100==='no',capped=limited&&Math.min(needed,max)>100,kwp=Math.floor(Math.min(needed,max,limited?100:Infinity)*10)/10;
  if(kwp<=0)throw Error('Superficie insufficiente.');
  const production=kwp*yieldKwh;
  const profiles={day:[.85,.35,.08],extended:[.85,.6,.15],continuous:[.65,.45,.28],evening:[.45,.25,.08]};
@@ -53,16 +53,17 @@ export function sizingAnalysis(p){
  const {efficiency,cycles}=FCC_ASSUMPTIONS;
  const capacity=Math.floor(Math.min(exported/cycles,grid/(cycles*efficiency),kwp)*10)/10;
  const charged=Math.min(exported,capacity*cycles,grid/efficiency),delivered=charged*efficiency;
- return {consumption,sqm,needed,max,kwp,production,self,exported,grid,capacity,withStorage:{used:self+delivered,exported:exported-charged,grid:grid-delivered,loss:charged-delivered}};
+ return {consumption,sqm,needed,max,kwp,production,self,exported,grid,capacity,limited,capped,withStorage:{used:self+delivered,exported:exported-charged,grid:grid-delivered,loss:charged-delivered}};
 }
 export function commercialAnalysis(p,s,storage=false,preview=false){
  const bill=billAnalysis(p),a=FCC_ASSUMPTIONS,v=storage?s.withStorage:{used:s.self,exported:s.exported,grid:s.grid};
  const gseRate=p.gseRate==null?a.gseRate:read(p,'gseRate'),cerEffective=p.cerEffective==null?a.cerShare*a.cerRate:read(p,'cerEffective');
  const saving=v.used*bill.price,gse=v.exported*gseRate,cer=p.cer==='yes'?v.exported*cerEffective:0;
- const grossBenefit=saving+gse+cer,maintenance=preview?0:read(p,'maintenance'),investment=preview?0:s.kwp*read(p,'unitCost')+(storage?s.capacity*read(p,'batteryCost'):0);
+ const connectionPending=s.kwp>100&&(p.connectionCost==null||p.connectionCost===''),connectionCost=s.kwp>100&&!connectionPending?read(p,'connectionCost'):0;
+ const grossBenefit=saving+gse+cer,maintenance=preview?0:read(p,'maintenance'),investment=preview?0:s.kwp*read(p,'unitCost')+(storage?s.capacity*read(p,'batteryCost'):0)+connectionCost;
  if(!preview&&investment<=0)throw Error('Inserire il prezzo dell’impianto.');
  const benefit=grossBenefit-maintenance;
- return {...v,saving,gse,cer,grossBenefit,maintenance,investment,benefit,range:[benefit*.85,benefit*1.15].sort((a,b)=>a-b)};
+ return {...v,saving,gse,cer,grossBenefit,maintenance,investment,connectionPending,connectionCost,benefit,range:[benefit*.85,benefit*1.15].sort((a,b)=>a-b)};
 }
 export function financeAnalysis(p,v){
  const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), rows=[];
