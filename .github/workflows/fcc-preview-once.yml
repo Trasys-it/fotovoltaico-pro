@@ -68,7 +68,8 @@ jobs:
             await page.locator('#town-search').fill('Ber');
             await page.getByRole('option',{name:'Bergamo (BG) · Lombardia',exact:true}).click();
             assert.equal(await page.locator('#town-search').inputValue(),'Bergamo (BG) · Lombardia');
-            assert.equal(await page.getByRole('combobox').count(),1);
+            assert.equal(await page.locator('.town-combo [role=combobox]').count(),1);
+            assert.equal(await page.locator('select[name=schedule]').count(),1);
             await page.locator('#town-search').fill('zzzzzz');
             assert.equal(await page.locator('#town-code').inputValue(),'');
             assert.equal(await page.locator('input[name=yield]').inputValue(),'');
