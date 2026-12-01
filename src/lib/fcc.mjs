@@ -69,7 +69,7 @@ export function financeAnalysis(p,v){
  const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), rows=[];
  const fiscal=k=>p[k]===''||p[k]==null?null:read(p,k);
  const td=fiscal('taxDirect'),tf=fiscal('taxFinance'),tl=fiscal('taxLease');
- if(!p.purchase||p.purchase==='direct'){rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)],['Saldo operativo annuo acquisto (prima imposte)',eur(v.benefit)]);if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);if(p.purchase==='direct')return rows;}
+ if(!p.purchase||p.purchase==='direct'){rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)],['Risparmio operativo annuale (prima imposte)',eur(v.benefit)]);if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);if(p.purchase==='direct')return rows;}
  if(p.months==null||p.months===''){rows.push(['Condizioni di acquisto','Da definire']);return rows;}
  const m=read(p,'months'),adv=read(p,'advance'),res=p.residual==null?0:read(p,'residual');
  if(!Number.isInteger(m)||m<=0||adv>v.investment)throw Error('Durata o anticipo non validi.');
