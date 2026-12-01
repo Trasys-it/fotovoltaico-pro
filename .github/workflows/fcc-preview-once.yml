@@ -1,4 +1,4 @@
-name: FCC 0.3.12 commercial comparison
+name: FCC 0.3.13 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,7 +35,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.12'));
+          assert(html.includes('FCC 0.3.13'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -108,6 +108,7 @@ jobs:
             const sizingLabels=await page.locator('#sizing tbody th').allTextContents();
             assert.equal(sizingLabels[sizingLabels.indexOf('Potenza proposta')+1],'Capacità Batterie');
             assert.match(await page.locator('#sizing').innerText(),/consumi annuali dell’azienda/);
+            assert.equal(await page.locator('#desired-kwp').inputValue(),'100');await fill({desiredKwp:60});assert.match(await page.locator('#sizing').innerText(),/72.000 kWh/);await fill({desiredKwp:101});assert.match(await page.locator('#sizing').innerText(),/massimo 100 kWp/);await page.locator('#reset-power').click();assert.equal(await page.locator('#desired-kwp').inputValue(),'100');await fill({desiredKwp:80});await next();await next();assert.match(await page.locator('#price-pv-size').innerText(),/80 kWp/);await page.locator('#prev').click();await page.locator('#prev').click();await page.locator('#reset-power').click();
             await next();
             await page.locator('select[name=cer]').selectOption('yes');
             assert.equal(await page.locator('input[name=gseRate]').inputValue(),'0.08');
@@ -151,7 +152,7 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.3.11' /tmp/fcc-old.html
+          grep -q 'FCC 0.3.12' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
@@ -162,4 +163,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.12 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.13 byte-verified; real authenticated PVGIS test still required.'

@@ -44,7 +44,9 @@ const read=(p,k)=>{if(p[k]==null||String(p[k]).trim()===''||!Number.isFinite(Num
 export function sizingAnalysis(p){
  const consumption=consumptionTotal(p),sqm=read(p,'sqm'),area=read(p,'area'),shade=read(p,'shade'),yieldKwh=read(p,'yield')*(1-shade/100);
  if(!consumption||!sqm||!area||yieldKwh<=0||shade>=100)throw Error('Verificare consumi, superficie e producibilità.');
- const needed=consumption/yieldKwh,max=area/sqm,limited=p.over100==='no',capped=limited&&Math.min(needed,max)>100,kwp=Math.floor(Math.min(needed,max,limited?100:Infinity)*10)/10;
+ const needed=consumption/yieldKwh,max=area/sqm,limited=p.over100==='no',capped=limited&&Math.min(needed,max)>100,maxAllowed=Math.floor(Math.min(max,limited?100:Infinity)*10)/10,recommended=Math.floor(Math.min(needed,max,limited?100:Infinity)*10)/10;
+ const custom=p.desiredKwp!=null&&String(p.desiredKwp).trim()!=='';const kwp=custom?read(p,'desiredKwp'):recommended;
+ if(custom&&(kwp>maxAllowed||Math.abs(kwp*10-Math.round(kwp*10))>1e-7))throw Error('Potenza desiderata non valida: massimo '+maxAllowed.toLocaleString('it-IT')+' kWp, incrementi di 0,1 kWp.');
  if(kwp<=0)throw Error('Superficie insufficiente.');
  const production=kwp*yieldKwh;
  const profiles={day:[.85,.35,.08],extended:[.85,.6,.15],continuous:[.65,.45,.28],evening:[.45,.25,.08]};
@@ -54,7 +56,7 @@ export function sizingAnalysis(p){
  const {efficiency,cycles}=FCC_ASSUMPTIONS;
  const capacity=Math.floor(Math.min(exported/cycles,grid/(cycles*efficiency),kwp)*10)/10;
  const charged=Math.min(exported,capacity*cycles,grid/efficiency),delivered=charged*efficiency;
- return {consumption,sqm,needed,max,kwp,production,self,exported,grid,capacity,limited,capped,withStorage:{used:self+delivered,exported:exported-charged,grid:grid-delivered,loss:charged-delivered}};
+ return {consumption,sqm,needed,max,maxAllowed,recommended,custom,kwp,production,self,exported,grid,capacity,limited,capped,withStorage:{used:self+delivered,exported:exported-charged,grid:grid-delivered,loss:charged-delivered}};
 }
 export function commercialAnalysis(p,s,storage=false,preview=false){
  const bill=billAnalysis(p),a=FCC_ASSUMPTIONS,v=storage?s.withStorage:{used:s.self,exported:s.exported,grid:s.grid};
