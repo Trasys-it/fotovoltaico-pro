@@ -24,10 +24,11 @@ export function payment(principal, annualRate, months, residual=0){
   return r===0?(principal-residual)/months:(principal-residual*Math.exp(-months*Math.log1p(r)))*r/(-Math.expm1(-months*Math.log1p(r)));
 }
 
+export function consumptionTotal(p,period=false){return (period?['billF1','billF2','billF3']:['f1','f2','f3']).reduce((sum,key)=>sum+read(p,key),0);}
 export function billAnalysis(p) {
  const read=(key)=>{const v=p[key];if(v==null||String(v).trim()===''||!Number.isFinite(Number(v))||Number(v)<0)throw Error('Compilare correttamente i dati della bolletta.');return Number(v)};
- const annual=read('f1')+read('f2')+read('f3');
- const period=read('billF1')+read('billF2')+read('billF3');
+ const annual=consumptionTotal(p);
+ const period=consumptionTotal(p,true);
  const gross=read('billTotal'), vat=read('billVat');
  if(annual<=0||period<=0||gross<=0||![10,22].includes(vat))throw Error('Inserire consumi e importo della bolletta maggiori di zero.');
  const net=gross/(1+vat/100);
@@ -41,7 +42,7 @@ export function billAnalysis(p) {
 export const FCC_ASSUMPTIONS=Object.freeze({gseRate:.08,cerShare:.5,cerRate:.05,efficiency:.9,cycles:200});
 const read=(p,k)=>{if(p[k]==null||String(p[k]).trim()===''||!Number.isFinite(Number(p[k]))||Number(p[k])<0)throw Error('Dato non valido: '+k);return Number(p[k])};
 export function sizingAnalysis(p){
- const consumption=read(p,'f1')+read(p,'f2')+read(p,'f3'),sqm=read(p,'sqm'),area=read(p,'area'),shade=read(p,'shade'),yieldKwh=read(p,'yield')*(1-shade/100);
+ const consumption=consumptionTotal(p),sqm=read(p,'sqm'),area=read(p,'area'),shade=read(p,'shade'),yieldKwh=read(p,'yield')*(1-shade/100);
  if(!consumption||!sqm||!area||yieldKwh<=0||shade>=100)throw Error('Verificare consumi, superficie e producibilità.');
  const needed=consumption/yieldKwh,max=area/sqm,limited=p.over100==='no',capped=limited&&Math.min(needed,max)>100,kwp=Math.floor(Math.min(needed,max,limited?100:Infinity)*10)/10;
  if(kwp<=0)throw Error('Superficie insufficiente.');
