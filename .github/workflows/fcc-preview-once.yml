@@ -1,4 +1,4 @@
-name: FCC 0.3.14 commercial comparison
+name: FCC 0.3.15 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,7 +35,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.14'));
+          assert(html.includes('FCC 0.3.15'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -107,7 +107,7 @@ jobs:
             assert.equal(await page.locator('#sizing table').first().locator('thead th').count(),3);
             const sizingLabels=await page.locator('#sizing table').first().locator('tbody th').allTextContents();
             assert.equal(sizingLabels[sizingLabels.indexOf('Potenza proposta')+1],'Capacità Batterie');
-            assert.match(await page.locator('#sizing').innerText(),/consumi annuali dell’azienda/);assert.match(await page.locator('#sizing').innerText(),/F3 · Risparmio annuo stimato/);
+            assert.match(await page.locator('#sizing').innerText(),/consumi annuali dell’azienda/);assert.match(await page.locator('#sizing').innerText(),/F3 · Risparmio annuo stimato/);const totals=await page.locator('#sizing table').last().locator('tbody th').allTextContents();assert.equal(totals[totals.length-2],'Totale F1 + F2 + F3 · Attuale consumo annuo');assert.equal(totals[totals.length-1],'Totale F1 + F2 + F3 · Risparmio annuo');assert.equal(await page.locator('#sizing .band-chart').count(),2);assert.equal(await page.locator('#sizing .band-chart').first().locator('.chart-bar').count(),9);
             assert.equal(await page.locator('#desired-kwp').inputValue(),'100');await fill({desiredKwp:60});assert.match(await page.locator('#sizing').innerText(),/72.000 kWh/);await fill({desiredKwp:101});assert.match(await page.locator('#sizing').innerText(),/massimo 100 kWp/);await page.locator('#reset-power').click();assert.equal(await page.locator('#desired-kwp').inputValue(),'100');await fill({desiredKwp:80});await next();await next();assert.match(await page.locator('#price-pv-size').innerText(),/80 kWp/);await page.locator('#prev').click();await page.locator('#prev').click();await page.locator('#reset-power').click();
             await next();
             await page.locator('select[name=cer]').selectOption('yes');
@@ -115,7 +115,7 @@ jobs:
             await fill({gseRate:.09,cerEffective:.03});
             await next();
             await fill({plantCost:96000,maintenance:1000,batteryCost:500});
-            assert.equal(await page.locator('#energy-money table').first().locator('thead th').count(),3);assert.match(await page.locator('#energy-money').innerText(),/96.000,00 €/);assert.match(await page.locator('#energy-money').innerText(),/Risparmio economico per fascia/);
+            assert.equal(await page.locator('#energy-money table').first().locator('thead th').count(),3);assert.match(await page.locator('#energy-money').innerText(),/96.000,00 €/);assert.match(await page.locator('#energy-money').innerText(),/Risparmio economico per fascia/);assert.equal(await page.locator('#energy-money .band-chart').count(),2);
             assert.match(await page.locator('#price-pv-size').innerText(),/100 kWp/);
             assert.match(await page.locator('#price-battery-size').innerText(),/kWh/);
             assert.match(await page.locator('#energy-money').innerText(),/Rientro|rientro/);await next();
@@ -152,7 +152,7 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.3.13' /tmp/fcc-old.html
+          grep -q 'FCC 0.3.14' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
@@ -163,4 +163,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.14 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.15 byte-verified; real authenticated PVGIS test still required.'
