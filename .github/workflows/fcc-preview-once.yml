@@ -1,4 +1,4 @@
-name: FCC 0.3.16 commercial comparison
+name: FCC 0.3.17 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,7 +35,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.16'));
+          assert(html.includes('FCC 0.3.17'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -152,7 +152,7 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.3.15' /tmp/fcc-old.html
+          grep -q 'FCC 0.3.16' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
@@ -163,4 +163,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.16 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.17 byte-verified; real authenticated PVGIS test still required.'

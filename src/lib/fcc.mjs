@@ -59,10 +59,11 @@ export function weeklyDirect(demand,production,schedule){
 export function sizingAnalysis(p){
  const consumption=consumptionTotal(p),sqm=read(p,'sqm'),area=read(p,'area'),shade=read(p,'shade'),yieldKwh=read(p,'yield')*(1-shade/100);
  if(!consumption||!sqm||!area||yieldKwh<=0||shade>=100)throw Error('Verificare consumi, superficie e producibilità.');
- const needed=consumption/yieldKwh,max=area/sqm,limited=p.over100==='no',capped=limited&&Math.min(needed,max)>100,maxAllowed=Math.floor(Math.min(max,limited?100:Infinity)*10)/10,recommended=Math.floor(Math.min(needed,max,limited?100:Infinity)*10)/10;
+ const needed=consumption/yieldKwh,max=area/sqm,limited=p.over100==='no',capped=limited&&Math.min(needed,max)>100,maxAllowed=Math.floor(Math.min(max,limited?100:Infinity)*10)/10,recommended=Math.min(maxAllowed,Math.max(0.1,Math.floor(needed*10)/10));
  const custom=p.desiredKwp!=null&&String(p.desiredKwp).trim()!=='';const kwp=custom?read(p,'desiredKwp'):recommended;
  if(custom&&(kwp>maxAllowed||Math.abs(kwp*10-Math.round(kwp*10))>1e-7))throw Error('Potenza desiderata non valida: massimo '+maxAllowed.toLocaleString('it-IT')+' kWp, incrementi di 0,1 kWp.');
- if(kwp<=0)throw Error('Superficie insufficiente.');
+ if(maxAllowed<0.1)throw Error('Superficie insufficiente: servono almeno '+(sqm*0.1).toLocaleString('it-IT')+' m² con la densità selezionata.');
+ if(kwp<0.1)throw Error('La potenza desiderata deve essere almeno 0,1 kWp.');
  const production=kwp*yieldKwh;
  const demand=['f1','f2','f3'].map(k=>read(p,k));
  const direct=weeklyDirect(demand,production,p.schedule);
