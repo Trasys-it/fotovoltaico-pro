@@ -3,9 +3,9 @@ const sections = [["1 · Presentazione e azienda",[["supplier","Fornitore","text
 ---
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>FCC — Configuratore commerciale</title></head>
-<body><main><header><small>FOTOVOLTAICO PRO / FCC 0.2.1</small><h1>La tua energia, la tua impresa.</h1><p>Prevalutazione commerciale · AF Fotovoltaico · parametri manuali</p><p class="notice">Stima preliminare, sensibilità indicativa ±15%, non precisione garantita. Non costituisce progetto tecnico, offerta vincolante o verifica di incentivi.</p></header>
+<body><main><header><small>FOTOVOLTAICO PRO / FCC 0.2.2</small><h1>La tua energia, la tua impresa.</h1><p>Prevalutazione commerciale · AF Fotovoltaico · parametri manuali</p><p class="notice">Stima preliminare, sensibilità indicativa ±15%, non precisione garantita. Non costituisce progetto tecnico, offerta vincolante o verifica di incentivi.</p></header>
 <form id="fcc">
-{sections.map(([title,fields],i)=><fieldset data-step={i}><legend>{title}</legend><div class="fields">{i===0 && <div class="geo"><label for="town-search">Comune di installazione</label><div class="town-combo"><input id="town-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="town-options" placeholder="Digita le prime lettere del Comune" autocomplete="off" required disabled/><button id="town-toggle" type="button" aria-label="Mostra Comuni" disabled>▾</button><ul id="town-options" role="listbox" hidden></ul></div><input id="town-code" type="hidden" name="site"/><p id="geo-status" role="status">Caricamento archivio Comuni…</p><p id="geo-values"></p><small>Fonte: ISTAT / Garda Informatica / RP92, CC BY 4.0; stima energetica JRC PVGIS 5.3.</small></div>}{fields.map(([id,label,type,value])=><label>{label}<input name={id} type={type} value={value} required={type==='number' && i!==5 && !['tilt','aspect'].includes(id)} min={type==='number'?'0':undefined} step={type==='number'?'any':undefined} autocomplete="off"/></label>)}</div></fieldset>)}
+{sections.map(([title,fields],i)=><fieldset data-step={i}><legend>{title}</legend><div class="fields">{i===0 && <div class="geo"><label for="town-search">Comune di installazione</label><div class="town-combo"><input id="town-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="town-options" placeholder="Digita le prime lettere del Comune" autocomplete="off" required disabled/><button id="town-toggle" type="button" aria-label="Mostra Comuni" disabled>▾</button><ul id="town-options" role="listbox" hidden></ul></div><input id="town-code" type="hidden" name="site"/><p id="geo-status" role="status">Caricamento archivio Comuni…</p><p id="geo-values"></p></div>}{fields.map(([id,label,type,value])=><label>{label}<input name={id} type={type} value={value} required={type==='number' && i!==5 && !['tilt','aspect'].includes(id)} min={type==='number'?'0':undefined} step={type==='number'?'any':undefined} autocomplete="off"/></label>)}</div></fieldset>)}
 <div id="geo-roof" hidden><button type="button" id="recalc-geo">Aggiorna resa per la copertura effettiva</button><p id="roof-status" role="status"></p></div><nav><button type="button" id="prev">Indietro</button><span id="step"></span><button type="button" id="next">Avanti</button><button type="submit" id="calculate">Calcola proposta</button></nav>
 </form><p id="error" role="alert"></p><section id="results" hidden aria-live="polite"><h2>Confronto commerciale</h2><p id="identity"></p><div id="cards"></div><p>Ipotesi annuali semplificate: nessuna simulazione oraria, verifica strutturale, tariffaria, CER o fiscale. Importi IVA esclusa; costi finanziari accessori esclusi. Non inserire dati personali in un dispositivo condiviso.</p><button id="print" type="button">Stampa / salva PDF</button></section></main>
 <script>
@@ -35,15 +35,15 @@ search.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp')
 document.addEventListener('pointerdown',e=>{if(!(e.target as Element).closest('.town-combo'))closeList();});
 async function solar(actual=false){
  const id=++request;if(!chosen)return;const t=chosen;const out=actual?roofStatus:geo;
- field('yield').value='';results.hidden=true;out.textContent='Calcolo PVGIS in corso…';
+ field('yield').value='';results.hidden=true;out.textContent='Calcolo della producibilità in corso…';
  try{
  const params=new URLSearchParams({code:t.code});
  if(actual){const tilt=field('tilt').value,az=field('aspect').value;if(tilt===''||az===''||Number(tilt)>90||Number(az)>360)throw Error('Indicare inclinazione 0–90° e orientamento 0–360°.');params.set('tilt',tilt);params.set('az',az);}
- const response=await fetch('./solar-fsg-v1.php?'+params,{cache:'no-store'});if(!response.ok)throw Error('PVGIS non disponibile: riprovare o inserire la resa manualmente.');
+ const response=await fetch('./solar-fsg-v1.php?'+params,{cache:'no-store'});if(!response.ok)throw Error('Stima energetica non disponibile: riprovare o inserire la resa manualmente.');
  const d=await response.json();if(id!==request)return;if(!Number.isFinite(d.annual)||d.annual<=0)throw Error('Risposta energetica non valida.');
  field('yield').value=String(Math.round(d.annual));if(!actual){optimal=d;values.textContent='Resa ottimale: '+Math.round(d.annual)+' kWh/kWp/anno · inclinazione '+d.tilt+'° · orientamento '+d.az+'° da Nord. Produzione mensile (gen–dic): '+d.monthly.map((x:number)=>Math.round(x)).join(' / ')+' kWh/kWp.';}
- out.textContent='Fonte JRC PVGIS 5.3 · perdite standard 14% · '+d.date+' · '+(d.cached?'archivio locale':'nuovo calcolo');
- }catch(e){if(id===request)out.textContent=e instanceof Error?e.message:'Errore PVGIS';}
+ out.textContent='Stima Fotovoltaico Pro · perdite standard 14% · '+d.date;
+ }catch(e){if(id===request)out.textContent=e instanceof Error?e.message:'Errore nel calcolo energetico';}
 }
 document.querySelector('#recalc-geo')!.addEventListener('click',()=>void solar(true));
 for(const n of ['tilt','aspect'])field(n).addEventListener('input',()=>{++request;field('yield').value='';roofStatus.textContent='Geometria modificata: aggiornare la resa o inserirla manualmente.';});
