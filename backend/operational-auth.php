@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/editorial-adapter.php';
 function operationalSchema(PDO $pdo):void{
  $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_operational_auth (account_id BIGINT UNSIGNED PRIMARY KEY,password_hash VARCHAR(255) NOT NULL,totp_cipher TEXT NOT NULL,last_step BIGINT NOT NULL,recovery_hash VARCHAR(255) NOT NULL,activated_at DATETIME NOT NULL,FOREIGN KEY(account_id) REFERENCES fvp_pending_accounts(id) ON DELETE CASCADE) ENGINE=InnoDB");
 }
@@ -32,6 +33,10 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  if(isset($_SESSION['operational_id'])){
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)||!staffSessionCheck($pdo,$a,$_SESSION['staff_session']??null)){$reset();$safe();}
+  if($method==='POST'&&is_string($act)&&in_array($act,['post_install','post_create','post_edit','post_submit','post_review','post_return','post_approve','post_export'],true)){
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(403);exit('Operazione non autorizzata.');}
+   editorialDispatch($pdo,$a,$act);
+  }
   if($method==='POST'){
    if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend','staff_state','staff_revoke','staff_revoke_self','staff_edit','staff_delete','staff_cancel_invite'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
    if(in_array($act,['staff_create','staff_resend','staff_state','staff_revoke','staff_edit','staff_delete','staff_cancel_invite'],true))staffManage($pdo,$dir,$a,$admin);
@@ -80,7 +85,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
    $reset();$safe();
   }
   $section=$_GET['section']??'home';
-  if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile','users'],true)||!roleAllows($a['role_id'],backendSectionPermission($section)??'')){http_response_code(403);exit('Sezione non autorizzata.');}
+  if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile','users'],true)||!($section==='posts'?editorialAccess($a['role_id']):roleAllows($a['role_id'],backendSectionPermission($section)??''))){http_response_code(403);exit('Sezione non autorizzata.');}
   if(isset($_SESSION['op_mfa'])&&($_SESSION['op_mfa']['until']??0)<time())unset($_SESSION['op_mfa']);
   $staffRows=[];$staffReady=false;if($section==='users'&&($staffReady=staffAvailable($pdo)))$staffRows=$pdo->query("SELECT p.id,p.username,p.email,p.role_id,a.activated_at,i.delivery,i.expires_at,COALESCE(s.status,'active') status,COALESCE(f.first_name,'') first_name,COALESCE(f.last_name,'') last_name,COALESCE(n.nickname,'') nickname FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id LEFT JOIN fvp_staff_profiles f ON f.account_id=p.id LEFT JOIN fvp_user_nicknames n ON n.identity_type='operational' AND n.identity_id=p.id WHERE p.role_id<>'operational_admin' ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
   $ownSessions=$section==='profile'?staffSessionList($pdo,$a):[];$staffHistory=[];$targetSessions=[];$revokeHistory=[];
