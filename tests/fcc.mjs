@@ -14,3 +14,9 @@ const advanced=billAnalysis({...bill,billMode:'advanced',billFixed:100,billPower
 assert.equal(advanced.price,.225);assert.equal(advanced.fixed,3000);assert.equal(advanced.annualCost,30000);
 assert.throws(()=>billAnalysis({...bill,billMode:'advanced',billFixed:2500,billPower:100}));
 assert.throws(()=>billAnalysis({...bill,billF1:0,billF2:0,billF3:0}));
+
+const {sizingAnalysis,commercialAnalysis,financeAnalysis}=await import('../src/lib/fcc.mjs');
+const newer={...bill,area:400,sqm:5,shade:0,yield:1250,schedule:'day',cer:'no',unitCost:1000,maintenance:500,batteryCost:500,advance:0,months:120,rate:5,leaseRate:5,residual:1000,taxDirect:'',taxFinance:'',taxLease:''};
+const s=sizingAnalysis(newer);assert.equal(s.kwp,80);assert.equal(s.production,100000);assert.equal(s.self+s.exported,s.production);assert.equal(s.self+s.grid,s.consumption);
+assert(Math.abs(s.withStorage.used+s.withStorage.exported+s.withStorage.loss-s.production)<1e-6);
+const c=commercialAnalysis(newer,s);assert.equal(c.cer,0);assert(commercialAnalysis({...newer,cer:'yes'},s).cer>0);assert.equal(c.benefit,c.saving+c.gse-c.maintenance);assert(financeAnalysis(newer,c).length>4);

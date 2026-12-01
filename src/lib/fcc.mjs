@@ -37,3 +37,46 @@ export function billAnalysis(p) {
  if(non>=net)throw Error('Le quote fissa e potenza devono essere inferiori all’importo netto della bolletta.');
  return {annual,period,net,average:net/period,price:(net-non)/period,fixed:non/period*annual,annualCost:net/period*annual,advanced};
 }
+
+export const FCC_ASSUMPTIONS=Object.freeze({gseRate:.08,cerShare:.5,cerRate:.05,efficiency:.9,cycles:200});
+const read=(p,k)=>{if(p[k]==null||String(p[k]).trim()===''||!Number.isFinite(Number(p[k]))||Number(p[k])<0)throw Error('Dato non valido: '+k);return Number(p[k])};
+export function sizingAnalysis(p){
+ const consumption=read(p,'f1')+read(p,'f2')+read(p,'f3'),sqm=read(p,'sqm'),area=read(p,'area'),shade=read(p,'shade'),yieldKwh=read(p,'yield')*(1-shade/100);
+ if(!consumption||!sqm||!area||yieldKwh<=0||shade>=100)throw Error('Verificare consumi, superficie e producibilità.');
+ const needed=consumption/yieldKwh,max=area/sqm,kwp=Math.floor(Math.min(needed,max)*10)/10;
+ if(kwp<=0)throw Error('Superficie insufficiente.');
+ const production=kwp*yieldKwh;
+ const profiles={day:[.85,.35,.08],extended:[.85,.6,.15],continuous:[.65,.45,.28],evening:[.45,.25,.08]};
+ const factors=profiles[p.schedule];if(!factors)throw Error('Profilo attività non valido.');
+ const daytime=read(p,'f1')*factors[0]+read(p,'f2')*factors[1]+read(p,'f3')*factors[2];
+ const self=Math.min(production*.85,daytime,consumption),exported=production-self,grid=consumption-self;
+ const {efficiency,cycles}=FCC_ASSUMPTIONS;
+ const capacity=Math.floor(Math.min(exported/cycles,grid/(cycles*efficiency),kwp)*10)/10;
+ const charged=Math.min(exported,capacity*cycles,grid/efficiency),delivered=charged*efficiency;
+ return {consumption,sqm,needed,max,kwp,production,self,exported,grid,capacity,withStorage:{used:self+delivered,exported:exported-charged,grid:grid-delivered,loss:charged-delivered}};
+}
+export function commercialAnalysis(p,s,storage=false,preview=false){
+ const bill=billAnalysis(p),a=FCC_ASSUMPTIONS,v=storage?s.withStorage:{used:s.self,exported:s.exported,grid:s.grid};
+ const saving=v.used*bill.price,gse=v.exported*a.gseRate,cer=p.cer==='yes'?v.exported*a.cerShare*a.cerRate:0;
+ const grossBenefit=saving+gse+cer,maintenance=preview?0:read(p,'maintenance'),investment=preview?0:s.kwp*read(p,'unitCost')+(storage?s.capacity*read(p,'batteryCost'):0);
+ if(!preview&&investment<=0)throw Error('Inserire il prezzo dell’impianto.');
+ const benefit=grossBenefit-maintenance;
+ return {...v,saving,gse,cer,grossBenefit,maintenance,investment,benefit,range:[benefit*.85,benefit*1.15].sort((a,b)=>a-b)};
+}
+export function financeAnalysis(p,v){
+ const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), rows=[];
+ const fiscal=k=>p[k]===''||p[k]==null?null:read(p,k);
+ const td=fiscal('taxDirect'),tf=fiscal('taxFinance'),tl=fiscal('taxLease');
+ rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)],['Saldo operativo annuo acquisto (prima imposte)',eur(v.benefit)]);
+ if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);
+ if(p.months==='')return rows;
+ const m=read(p,'months'),adv=read(p,'advance'),res=read(p,'residual');
+ if(!Number.isInteger(m)||m<=0||adv>v.investment)throw Error('Durata o anticipo non validi.');
+ for(const [label,key,residual,tax] of [['Finanziamento','rate',0,tf],['Leasing','leaseRate',res,tl]]){
+ if(p[key]==='')continue;
+ const monthly=payment(v.investment-adv,read(p,key),m,residual);
+ rows.push([label+' - rata/canone indicativo',eur(monthly)+'/mese'],[label+' - esborso complessivo (anticipo, rate, riscatto)',eur(adv+monthly*m+residual)],[label+' - saldo medio mensile durante le rate (prima imposte, anticipo e riscatto esclusi)',eur(v.benefit/12-monthly)],[label+' - beneficio fiscale annuo',tax===null?'Da verificare':eur(tax)]);
+ if(tax!==null)rows.push([label+' - saldo mensile con beneficio fiscale ipotizzato',eur((v.benefit+tax)/12-monthly)]);
+ }
+ return rows;
+}
