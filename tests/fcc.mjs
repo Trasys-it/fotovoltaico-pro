@@ -17,7 +17,7 @@ assert.throws(()=>billAnalysis({...bill,billF1:0,billF2:0,billF3:0}));
 
 const {sizingAnalysis,commercialAnalysis,financeAnalysis}=await import('../src/lib/fcc.mjs');
 const newer={...bill,plantCost:80000,area:400,sqm:5,shade:0,yield:1250,schedule:'day',cer:'no',unitCost:1000,maintenance:500,batteryCost:500,advance:0,months:120,rate:5,leaseRate:5,residual:1000,taxDirect:'',taxFinance:'',taxLease:''};
-const s=sizingAnalysis(newer);assert.equal(s.kwp,80);assert.equal(s.production,100000);assert.equal(s.self+s.exported,s.production);assert.equal(s.self+s.grid,s.consumption);
+const s=sizingAnalysis(newer);assert.equal(s.kwp,80);assert.equal(s.production,100000);assert(Math.abs(s.self+s.exported-s.production)<1e-6);assert(Math.abs(s.self+s.grid-s.consumption)<1e-6);
 assert(Math.abs(s.withStorage.used+s.withStorage.exported+s.withStorage.loss-s.production)<1e-6);
 const c=commercialAnalysis(newer,s);assert.equal(c.cer,0);assert(commercialAnalysis({...newer,cer:'yes'},s).cer>0);assert.equal(c.benefit,c.saving+c.gse-c.maintenance);assert(financeAnalysis(newer,c).length>4);
 
@@ -36,3 +36,5 @@ console.log('FCC annual/period totals and 96 commercial scenario checks passed')
 const manual=sizingAnalysis({...newer,desiredKwp:50});assert.equal(manual.kwp,50);assert.equal(manual.recommended,80);assert.equal(manual.production,62500);assert.equal(commercialAnalysis({...newer,plantCost:50000},manual).investment,50000);assert.throws(()=>sizingAnalysis({...newer,desiredKwp:81}));assert.throws(()=>sizingAnalysis({...large,desiredKwp:101}));assert.equal(sizingAnalysis({...large,over100:'yes',desiredKwp:150}).kwp,150);assert.equal(sizingAnalysis({...newer,area:1000,desiredKwp:120}).kwp,120);assert.throws(()=>sizingAnalysis({...newer,desiredKwp:0}));
 
 for(const schedule of ['day','extended','continuous','evening'])for(const desiredKwp of [10,50,80]){const p={...newer,schedule,desiredKwp,plantCost:96000},s=sizingAnalysis(p),b=billAnalysis(p);for(const [storage,key] of [[false,'without'],[true,'withBattery']]){const v=commercialAnalysis(p,s,storage);assert(Math.abs(s.bands.reduce((a,x)=>a+x[key],0)-v.used)<1e-6);assert(Math.abs(s.bands.reduce((a,x)=>a+x[key]*b.price,0)-v.saving)<1e-6);assert(s.bands.every(x=>x[key]>=0&&x[key]<=x.consumption+1e-6));assert.equal(v.investment,96000+(storage?s.capacity*p.batteryCost:0));}}
+
+const weekend={...newer,f1:40000,f2:40000,f3:60000,area:600,desiredKwp:80};const A=sizingAnalysis({...weekend,schedule:'day'}),B=sizingAnalysis({...weekend,schedule:'extended'}),C=sizingAnalysis({...weekend,schedule:'continuous'});assert(B.bands[1].without>A.bands[1].without);assert(C.bands[2].without>B.bands[2].without);assert(C.self>A.self);assert(C.exported<A.exported);console.log('Weekend profile checks passed');

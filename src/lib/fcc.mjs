@@ -41,6 +41,21 @@ export function billAnalysis(p) {
 
 export const FCC_ASSUMPTIONS=Object.freeze({gseRate:.08,cerShare:.5,cerRate:.05,efficiency:.9,cycles:200});
 const read=(p,k)=>{if(p[k]==null||String(p[k]).trim()===''||!Number.isFinite(Number(p[k]))||Number(p[k])<0)throw Error('Dato non valido: '+k);return Number(p[k])};
+// Representative week: annual band totals are preserved; no measured hourly load.
+export function weeklyDirect(demand,production,schedule){
+ const days={day:5,extended:6,continuous:7,evening:5}[schedule];if(!days)throw Error('Operatività azienda non valida.');
+ const slots=[],weights=[0,0,0];let solarTotal=0;
+ for(let d=0;d<7;d++)for(let h=0;h<24;h++){
+  const band=d===6?2:d===5?(h>=7&&h<23?1:2):h>=8&&h<19?0:h>=7&&h<23?1:2;
+  const active=d<days&&(schedule==='evening'?h>=17&&h<24:h>=8&&h<19);
+  const weight=active?1:.15;
+  const solar=h>=7&&h<19?Math.sin(Math.PI*(h+.5-7)/12):0;
+  slots.push({band,weight,solar});weights[band]+=weight;solarTotal+=solar;
+ }
+ const result=[0,0,0];
+ for(const {band,weight,solar} of slots)result[band]+=Math.min(demand[band]*weight/weights[band],production*solar/solarTotal);
+ return result;
+}
 export function sizingAnalysis(p){
  const consumption=consumptionTotal(p),sqm=read(p,'sqm'),area=read(p,'area'),shade=read(p,'shade'),yieldKwh=read(p,'yield')*(1-shade/100);
  if(!consumption||!sqm||!area||yieldKwh<=0||shade>=100)throw Error('Verificare consumi, superficie e producibilità.');
@@ -49,14 +64,13 @@ export function sizingAnalysis(p){
  if(custom&&(kwp>maxAllowed||Math.abs(kwp*10-Math.round(kwp*10))>1e-7))throw Error('Potenza desiderata non valida: massimo '+maxAllowed.toLocaleString('it-IT')+' kWp, incrementi di 0,1 kWp.');
  if(kwp<=0)throw Error('Superficie insufficiente.');
  const production=kwp*yieldKwh;
- const profiles={day:[.85,.35,.08],extended:[.85,.6,.15],continuous:[.65,.45,.28],evening:[.45,.25,.08]};
- const factors=profiles[p.schedule];if(!factors)throw Error('Profilo attività non valido.');
- const demand=['f1','f2','f3'].map(k=>read(p,k)),daylight=demand.map((v,i)=>v*factors[i]),daytime=daylight.reduce((a,b)=>a+b,0);
- const self=Math.min(production*.85,daytime,consumption),exported=production-self,grid=consumption-self;
+ const demand=['f1','f2','f3'].map(k=>read(p,k));
+ const direct=weeklyDirect(demand,production,p.schedule);
+ const self=direct.reduce((a,b)=>a+b,0),exported=production-self,grid=consumption-self;
  const {efficiency,cycles}=FCC_ASSUMPTIONS;
  const capacity=Math.floor(Math.min(exported/cycles,grid/(cycles*efficiency),kwp)*10)/10;
  const charged=Math.min(exported,capacity*cycles,grid/efficiency),delivered=charged*efficiency;
- const direct=daylight.map(v=>daytime>0?self*v/daytime:0),remaining=demand.map((v,i)=>Math.max(0,v-direct[i]));
+ const remaining=demand.map((v,i)=>Math.max(0,v-direct[i]));
  const bands=demand.map((consumption,i)=>{const without=direct[i],withBattery=without+(grid>0?delivered*remaining[i]/grid:0);return {band:'F'+(i+1),consumption,without,withBattery,gridWithout:Math.max(0,consumption-without),gridWith:Math.max(0,consumption-withBattery)};});
  return {bands,consumption,sqm,needed,max,maxAllowed,recommended,custom,kwp,production,self,exported,grid,capacity,limited,capped,withStorage:{used:self+delivered,exported:exported-charged,grid:grid-delivered,loss:charged-delivered}};
 }
