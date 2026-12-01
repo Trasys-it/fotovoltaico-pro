@@ -23,3 +23,17 @@ export function payment(principal, annualRate, months, residual=0){
   const r=annualRate/1200;
   return r===0?(principal-residual)/months:(principal-residual*Math.exp(-months*Math.log1p(r)))*r/(-Math.expm1(-months*Math.log1p(r)));
 }
+
+export function billAnalysis(p) {
+ const read=(key)=>{const v=p[key];if(v==null||String(v).trim()===''||!Number.isFinite(Number(v))||Number(v)<0)throw Error('Compilare correttamente i dati della bolletta.');return Number(v)};
+ const annual=read('f1')+read('f2')+read('f3');
+ const period=read('billF1')+read('billF2')+read('billF3');
+ const gross=read('billTotal'), vat=read('billVat');
+ if(annual<=0||period<=0||gross<=0||![10,22].includes(vat))throw Error('Inserire consumi e importo della bolletta maggiori di zero.');
+ const net=gross/(1+vat/100);
+ const advanced=p.billMode==='advanced';
+ if(!advanced&&p.billMode!=='quick')throw Error('Modalità bolletta non valida.');
+ const non=advanced?read('billFixed')+read('billPower'):0;
+ if(non>=net)throw Error('Le quote fissa e potenza devono essere inferiori all’importo netto della bolletta.');
+ return {annual,period,net,average:net/period,price:(net-non)/period,fixed:non/period*annual,annualCost:net/period*annual,advanced};
+}
