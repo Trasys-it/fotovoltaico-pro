@@ -24,6 +24,12 @@ export function payment(principal, annualRate, months, residual=0){
   return r===0?(principal-residual)/months:(principal-residual*Math.exp(-months*Math.log1p(r)))*r/(-Math.expm1(-months*Math.log1p(r)));
 }
 
+// Italian numeric input: dots group thousands, comma separates decimals.
+export function parseItalianNumber(value){
+ const s=String(value??'').trim();
+ if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/.test(s))throw Error('Formato numerico non valido: usare il punto per le migliaia e la virgola per i decimali.');
+ const n=Number(s.replace(/\./g,'').replace(',','.'));if(!Number.isFinite(n))throw Error('Valore numerico non valido.');return n;
+}
 export function consumptionTotal(p,period=false){return (period?['billF1','billF2','billF3']:['f1','f2','f3']).reduce((sum,key)=>sum+read(p,key),0);}
 export function billAnalysis(p) {
  const read=(key)=>{const v=p[key];if(v==null||String(v).trim()===''||!Number.isFinite(Number(v))||Number(v)<0)throw Error('Compilare correttamente i dati della bolletta.');return Number(v)};

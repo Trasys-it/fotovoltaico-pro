@@ -41,3 +41,6 @@ const weekend={...newer,f1:40000,f2:40000,f3:60000,area:600,desiredKwp:80};const
 
 for(const area of [5,50,500,5000]){const tiny={...newer,f1:10,f2:5,f3:5,area,yield:1250,sqm:5};const s=sizingAnalysis(tiny);assert.equal(s.recommended,0.1);assert.equal(s.kwp,0.1);assert.equal(s.consumption,20);}
 assert.throws(()=>sizingAnalysis({...newer,area:0.1}),/Superficie insufficiente/);assert.throws(()=>sizingAnalysis({...newer,desiredKwp:0}),/potenza desiderata/i);
+
+const {parseItalianNumber}=await import('../src/lib/fcc.mjs');assert.equal(parseItalianNumber('35.125'),35125);assert.equal(parseItalianNumber('37.275'),37275);assert.equal(parseItalianNumber('62.025'),62025);assert.equal(parseItalianNumber('1.234,56'),1234.56);assert.equal(parseItalianNumber('35,125'),35.125);assert.equal(parseItalianNumber('5100'),5100);assert.throws(()=>parseItalianNumber('35.12'));assert.throws(()=>parseItalianNumber('1,234.56'));
+const reported={...newer,schedule:'evening',f1:35125,f2:37275,f3:62025,billF1:3650,billF2:4075,billF3:6800,billTotal:5100};assert.equal(billAnalysis(reported).annual,134425);assert.equal(billAnalysis(reported).period,14525);assert(Math.abs(billAnalysis(reported).annualCost-5100/1.22/14525*134425)<1e-6);assert(sizingAnalysis(reported).kwp>0);
