@@ -1,4 +1,4 @@
-name: FCC 0.2 Solar Geography staging
+name: FCC 0.2.1 municipality autocomplete
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,7 +35,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.2'));
+          assert(html.includes('FCC 0.2.1'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -63,8 +63,18 @@ jobs:
             const errors=[];page.on('pageerror',e=>errors.push(e.message));
             await page.route('**/solar-fsg-v1.php?*',route=>route.fulfill({json:{annual:1200,tilt:35,az:180,monthly:Array(12).fill(100),date:'fixture',cached:false}}));
             await page.goto('http://127.0.0.1:8765/');
+            await page.locator('#town-search').waitFor({state:'visible'});
+            await page.waitForFunction(()=>!document.querySelector('#town-search').disabled);
+            await page.locator('#town-search').fill('Ber');
+            await page.getByRole('option',{name:'Bergamo (BG) · Lombardia',exact:true}).click();
+            assert.equal(await page.locator('#town-search').inputValue(),'Bergamo (BG) · Lombardia');
+            assert.equal(await page.getByRole('combobox').count(),1);
+            await page.locator('#town-search').fill('zzzzzz');
+            assert.equal(await page.locator('#town-code').inputValue(),'');
+            assert.equal(await page.locator('input[name=yield]').inputValue(),'');
             await page.locator('#town-search').fill('Bergamo');
-            await page.locator('#town').selectOption({label:'Bergamo (BG) · Lombardia'});
+            await page.locator('#town-search').press('ArrowDown');
+            await page.locator('#town-search').press('Enter');
             await page.waitForFunction(()=>document.querySelector('input[name=yield]').value==='1200');
             assert.match(await page.locator('#geo-values').innerText(),/35°/);
             const fill=async values=>{for(const [k,v] of Object.entries(values))await page.locator('input[name="'+k+'"]').fill(String(v));};
@@ -97,19 +107,10 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.1' /tmp/fcc-old.html
-          listing=$("${ftp[@]}" --list-only "$base")
-          for f in comuni-fsg-v1.json comuni-license-v1.txt solar-fsg-v1.php; do
-            if printf '%s\n' "$listing" | tr -d '\r' | grep -Fxq "$f"; then echo 'New asset already exists; refusing overwrite'; exit 1; fi
-          done
+          grep -q 'FCC 0.2' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
-          for f in comuni-fsg-v1.json comuni-license-v1.txt solar-fsg-v1.php; do
-            "${ftp[@]}" --upload-file "fcc-release/$f" "$base$f"
-            "${ftp[@]}" --output /tmp/fcc-verify "$base$f"
-            cmp "fcc-release/$f" /tmp/fcc-verify
-          done
           changed=1
           "${ftp[@]}" --upload-file fcc-release/index.html "${base}index.html"
           "${ftp[@]}" --output /tmp/fcc-verify "${base}index.html"
@@ -117,4 +118,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.2 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.2.1 byte-verified; real authenticated PVGIS test still required.'
