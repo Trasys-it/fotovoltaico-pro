@@ -69,7 +69,7 @@ export function financeAnalysis(p,v){
  const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), rows=[];
  const fiscal=k=>p[k]===''||p[k]==null?null:read(p,k);
  const td=fiscal('taxDirect'),tf=fiscal('taxFinance'),tl=fiscal('taxLease');
- if(!p.purchase||p.purchase==='direct'){rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)],['Risparmio operativo annuale (prima imposte)',eur(v.benefit)]);if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);if(p.purchase==='direct')return rows;}
+ if(!p.purchase||p.purchase==='direct'){rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)]);if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);if(p.purchase==='direct')return rows;}
  if(p.months==null||p.months===''){rows.push(['Condizioni di acquisto','Da definire']);return rows;}
  const m=read(p,'months'),adv=read(p,'advance'),res=p.residual==null?0:read(p,'residual');
  if(!Number.isInteger(m)||m<=0||adv>v.investment)throw Error('Durata o anticipo non validi.');
@@ -77,8 +77,17 @@ export function financeAnalysis(p,v){
  if(p.purchase&&p.purchase!==(key==='rate'?'finance':'lease'))continue;
  if(p[key]==null||p[key]===''){rows.push([label+' - condizioni','Da definire']);continue;}
  const monthly=payment(v.investment-adv,read(p,key),m,residual);
- rows.push([label+' - rata/canone indicativo',eur(monthly)+'/mese'],[label+' - esborso complessivo (anticipo, rate, riscatto)',eur(adv+monthly*m+residual)],[label+' - saldo medio mensile durante le rate (prima imposte, anticipo e riscatto esclusi)',eur(v.benefit/12-monthly)],[label+' - beneficio fiscale annuo',tax===null?'Da verificare':eur(tax)]);
+ rows.push([label+' - esborso complessivo (anticipo, rate, riscatto)',eur(adv+monthly*m+residual)],[label+' - saldo medio mensile durante le rate (prima imposte, anticipo e riscatto esclusi)',eur(v.benefit/12-monthly)],[label+' - beneficio fiscale annuo',tax===null?'Da verificare':eur(tax)]);
  if(tax!==null)rows.push([label+' - saldo mensile con beneficio fiscale ipotizzato',eur((v.benefit+tax)/12-monthly)]);
  }
  return rows;
+}
+
+export function monthlyInstallment(p,v){
+ if(!p.purchase||p.purchase==='direct')return 'Non prevista — acquisto diretto';
+ if(v.connectionPending)return 'Da definire dopo preventivo connessione';
+ const key=p.purchase==='lease'?'leaseRate':'rate';
+ if(p.months==null||p.months===''||p[key]==null||p[key]==='')return 'Da definire';
+ const amount=payment(v.investment-read(p,'advance'),read(p,key),read(p,'months'),p.purchase==='lease'?read(p,'residual'):0);
+ return amount.toLocaleString('it-IT',{style:'currency',currency:'EUR'})+'/mese (indicativa)';
 }
