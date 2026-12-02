@@ -16,7 +16,7 @@ assert.throws(()=>billAnalysis({...bill,billMode:'advanced',billFixed:2500,billP
 assert.throws(()=>billAnalysis({...bill,billF1:0,billF2:0,billF3:0}));
 
 const {sizingAnalysis,commercialAnalysis,financeAnalysis}=await import('../src/lib/fcc.mjs');
-const newer={...bill,plantCost:80000,area:400,sqm:5,shade:0,yield:1250,schedule:'day',cer:'no',unitCost:1000,maintenance:500,batteryCost:500,advance:0,months:120,rate:5,leaseRate:5,residual:1000,taxDirect:'',taxFinance:'',taxLease:''};
+const newer={...bill,plantCost:80000,area:400,sqm:5,shade:0,yield:1250,schedule:'day',cer:'no',unitCost:1000,maintenance:500,batteryCost:500,advance:0,months:120,rate:5,leaseRate:5,residual:1,taxDirect:'',taxFinance:'',taxLease:''};
 const s=sizingAnalysis(newer);assert.equal(s.kwp,80);assert.equal(s.production,100000);assert(Math.abs(s.self+s.exported-s.production)<1e-6);assert(Math.abs(s.self+s.grid-s.consumption)<1e-6);
 assert(Math.abs(s.withStorage.used+s.withStorage.exported+s.withStorage.loss-s.production)<1e-6);
 const c=commercialAnalysis(newer,s);assert.equal(c.cer,0);assert(commercialAnalysis({...newer,cer:'yes'},s).cer>0);assert.equal(c.benefit,c.saving+c.gse-c.maintenance);assert(financeAnalysis(newer,c).length>4);
@@ -44,3 +44,5 @@ assert.throws(()=>sizingAnalysis({...newer,area:0.1}),/Superficie insufficiente/
 
 const {parseItalianNumber}=await import('../src/lib/fcc.mjs');assert.equal(parseItalianNumber('35.125'),35125);assert.equal(parseItalianNumber('37.275'),37275);assert.equal(parseItalianNumber('62.025'),62025);assert.equal(parseItalianNumber('1.234,56'),1234.56);assert.equal(parseItalianNumber('35,125'),35.125);assert.equal(parseItalianNumber('5100'),5100);assert.throws(()=>parseItalianNumber('35.12'));assert.throws(()=>parseItalianNumber('1,234.56'));
 const reported={...newer,schedule:'evening',f1:35125,f2:37275,f3:62025,billF1:3650,billF2:4075,billF3:6800,billTotal:5100};assert.equal(billAnalysis(reported).annual,134425);assert.equal(billAnalysis(reported).period,14525);assert(Math.abs(billAnalysis(reported).annualCost-5100/1.22/14525*134425)<1e-6);assert(sizingAnalysis(reported).kwp>0);
+
+const {residualAmount,installmentAmount}=await import('../src/lib/fcc.mjs');assert.equal(residualAmount({purchase:'lease',residual:1},{investment:73500}),735);assert.equal(residualAmount({purchase:'rental',residual:5},{investment:73500}),3675);assert.equal(installmentAmount({purchase:'rental',rentalMonthly:1200},{investment:73500}),1200);assert.throws(()=>residualAmount({purchase:'lease',residual:101},{investment:73500}));assert.equal(sizingAnalysis({...newer,area:300,desiredKwp:58.05}).kwp,58.05);

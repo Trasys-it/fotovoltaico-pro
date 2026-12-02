@@ -65,9 +65,9 @@ export function weeklyDirect(demand,production,schedule){
 export function sizingAnalysis(p){
  const consumption=consumptionTotal(p),sqm=read(p,'sqm'),area=read(p,'area'),shade=read(p,'shade'),yieldKwh=read(p,'yield')*(1-shade/100);
  if(!consumption||!sqm||!area||yieldKwh<=0||shade>=100)throw Error('Verificare consumi, superficie e producibilità.');
- const needed=consumption/yieldKwh,max=area/sqm,limited=p.over100==='no',capped=limited&&Math.min(needed,max)>100,maxAllowed=Math.floor(Math.min(max,limited?100:Infinity)*10)/10,recommended=Math.min(maxAllowed,Math.max(0.1,Math.floor(needed*10)/10));
+ const needed=consumption/yieldKwh,max=area/sqm,limited=p.over100==='no',capped=limited&&Math.min(needed,max)>100,maxAllowed=Math.floor(Math.min(max,limited?100:Infinity)*100+1e-8)/100,recommended=Math.min(maxAllowed,Math.max(0.1,Math.floor(needed*10)/10));
  const custom=p.desiredKwp!=null&&String(p.desiredKwp).trim()!=='';const kwp=custom?read(p,'desiredKwp'):recommended;
- if(custom&&(kwp>maxAllowed||Math.abs(kwp*10-Math.round(kwp*10))>1e-7))throw Error('Potenza desiderata non valida: massimo '+maxAllowed.toLocaleString('it-IT')+' kWp, incrementi di 0,1 kWp.');
+ if(custom&&(kwp>maxAllowed||Math.abs(kwp*100-Math.round(kwp*100))>1e-7))throw Error('Potenza desiderata non valida: massimo '+maxAllowed.toLocaleString('it-IT')+' kWp, incrementi di 0,01 kWp.');
  if(maxAllowed<0.1)throw Error('Superficie insufficiente: servono almeno '+(sqm*0.1).toLocaleString('it-IT')+' m² con la densità selezionata.');
  if(kwp<0.1)throw Error('La potenza desiderata deve essere almeno 0,1 kWp.');
  const production=kwp*yieldKwh;
@@ -91,18 +91,34 @@ export function commercialAnalysis(p,s,storage=false,preview=false){
  const benefit=grossBenefit-maintenance;
  return {...v,saving,gse,cer,grossBenefit,maintenance,investment,connectionPending,connectionCost,benefit,range:[benefit*.85,benefit*1.15].sort((a,b)=>a-b)};
 }
+export function residualAmount(p,v){
+ if(!['lease','rental'].includes(p.purchase))return 0;
+ const percent=p.residual==null||p.residual===''?0:read(p,'residual');
+ if(percent>100)throw Error('Riscatto: percentuale compresa tra 0 e 100.');
+ return v.investment*percent/100;
+}
+export function installmentAmount(p,v){
+ if(!p.purchase||p.purchase==='direct')return 0;
+ if(v.connectionPending)return null;
+ if(p.purchase==='rental')return p.rentalMonthly==null||p.rentalMonthly===''?null:read(p,'rentalMonthly');
+ const key=p.purchase==='lease'?'leaseRate':'rate';
+ if(p.months==null||p.months===''||p[key]==null||p[key]==='')return null;
+ return payment(v.investment-read(p,'advance'),read(p,key),read(p,'months'),residualAmount(p,v));
+}
 export function financeAnalysis(p,v){
  const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), rows=[];
  const fiscal=k=>p[k]===''||p[k]==null?null:read(p,k);
  const td=fiscal('taxDirect'),tf=fiscal('taxFinance'),tl=fiscal('taxLease');
  if(!p.purchase||p.purchase==='direct'){rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)]);if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);if(p.purchase==='direct')return rows;}
  if(p.months==null||p.months===''){rows.push(['Condizioni di acquisto','Da definire']);return rows;}
- const m=read(p,'months'),adv=read(p,'advance'),res=p.residual==null?0:read(p,'residual');
+ const m=read(p,'months'),adv=read(p,'advance'),res=p.purchase?residualAmount(p,v):(p.residual==null?0:read(p,'residual'));
+ if(p.purchase==='rental'){const monthly=installmentAmount(p,v);if(!Number.isInteger(m)||m<=0||adv>v.investment)throw Error('Durata o anticipo non validi.');if(monthly===null)return [['Noleggio operativo - condizioni','Da definire']];return [['Noleggio operativo - riscatto ipotizzato',eur(res)],['Noleggio operativo - esborso complessivo (anticipo, canoni, riscatto)',eur(adv+monthly*m+res)],['Noleggio operativo - beneficio fiscale annuo',fiscal('taxRental')===null?'Da verificare':eur(fiscal('taxRental'))]];}
  if(!Number.isInteger(m)||m<=0||adv>v.investment)throw Error('Durata o anticipo non validi.');
  for(const [label,key,residual,tax] of [['Finanziamento','rate',0,tf],['Leasing','leaseRate',res,tl]]){
  if(p.purchase&&p.purchase!==(key==='rate'?'finance':'lease'))continue;
  if(p[key]==null||p[key]===''){rows.push([label+' - condizioni','Da definire']);continue;}
  const monthly=payment(v.investment-adv,read(p,key),m,residual);
+ if(key==='leaseRate')rows.push(['Leasing - importo riscatto',eur(residual)]);
  rows.push([label+' - esborso complessivo (anticipo, rate, riscatto)',eur(adv+monthly*m+residual)],[label+' - saldo medio mensile durante le rate (prima imposte, anticipo e riscatto esclusi)',eur(v.benefit/12-monthly)],[label+' - beneficio fiscale annuo',tax===null?'Da verificare':eur(tax)]);
  if(tax!==null)rows.push([label+' - saldo mensile con beneficio fiscale ipotizzato',eur((v.benefit+tax)/12-monthly)]);
  }
@@ -112,8 +128,7 @@ export function financeAnalysis(p,v){
 export function monthlyInstallment(p,v){
  if(!p.purchase||p.purchase==='direct')return 'Non prevista — acquisto diretto';
  if(v.connectionPending)return 'Da definire dopo preventivo connessione';
- const key=p.purchase==='lease'?'leaseRate':'rate';
- if(p.months==null||p.months===''||p[key]==null||p[key]==='')return 'Da definire';
- const amount=payment(v.investment-read(p,'advance'),read(p,key),read(p,'months'),p.purchase==='lease'?read(p,'residual'):0);
+ const amount=installmentAmount(p,v);
+ if(amount===null)return 'Da definire';
  return amount.toLocaleString('it-IT',{style:'currency',currency:'EUR'})+'/mese (indicativa)';
 }
