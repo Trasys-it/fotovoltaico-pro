@@ -18,6 +18,7 @@ require __DIR__.'/plugin-manager.php';
 require __DIR__.'/account-provision.php';
 require __DIR__.'/account-invite.php';
 require __DIR__.'/operational-auth.php';
+require __DIR__.'/pages-core.php';
 require __DIR__.'/authenticator-label.php';
 require __DIR__.'/auth-feedback.php';
 require __DIR__.'/staff-recovery.php';
@@ -84,7 +85,7 @@ try{
  $pdo->exec("DELETE FROM fvp_security_sessions WHERE last_seen < UTC_TIMESTAMP()-INTERVAL 15 MINUTE OR created_at < UTC_TIMESTAMP()-INTERVAL 8 HOUR");
  $pdo->exec("DELETE FROM fvp_security_audit WHERE created_at < UTC_TIMESTAMP()-INTERVAL 30 DAY");
  $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_admin_profile (admin_id TINYINT PRIMARY KEY,first_name VARCHAR(100) NOT NULL DEFAULT '',last_name VARCHAR(100) NOT NULL DEFAULT '',phone VARCHAR(40) NOT NULL DEFAULT '',updated_at DATETIME NOT NULL, FOREIGN KEY(admin_id) REFERENCES fvp_admin(id)) ENGINE=InnoDB");
- pendingAccountSchema($pdo);invitationSchema($pdo);operationalSchema($pdo);staffStateSchema($pdo);staffSessionSchema($pdo);staffSessionAuditSchema($pdo);staffProfileSchema($pdo);$pdo->exec("DELETE FROM fvp_staff_sessions WHERE last_seen<UTC_TIMESTAMP()-INTERVAL 15 MINUTE OR created_at<UTC_TIMESTAMP()-INTERVAL 8 HOUR");
+ pendingAccountSchema($pdo);invitationSchema($pdo);operationalSchema($pdo);pagesSchema($pdo);staffStateSchema($pdo);staffSessionSchema($pdo);staffSessionAuditSchema($pdo);staffProfileSchema($pdo);$pdo->exec("DELETE FROM fvp_staff_sessions WHERE last_seen<UTC_TIMESTAMP()-INTERVAL 15 MINUTE OR created_at<UTC_TIMESTAMP()-INTERVAL 8 HOUR");
  $admin=$pdo->query('SELECT * FROM fvp_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);
  nicknameSchema($pdo);
  if($admin){$admin['nickname']=nicknameRead($pdo,'technical',1);operationalDispatch($pdo,$dir,$admin);}
