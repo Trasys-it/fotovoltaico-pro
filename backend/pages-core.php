@@ -32,7 +32,7 @@ function pagesList(PDO $pdo,int $userId,string $role):array{
  $q->execute([$userId]);return $q->fetchAll(PDO::FETCH_ASSOC);
 }
 function pagesFind(PDO $pdo,int $id,int $userId,string $role):?array{
- $q=$pdo->prepare('SELECT * FROM fvp_pages WHERE id=?'.($role==='operational_admin'?'':' AND author_id=?'));
+ $q=$pdo->prepare('SELECT * FROM fvp_pages WHERE id=?'.($role==='operational_admin'?'':' AND author_id=? AND status=\'draft\''));
  $q->execute($role==='operational_admin'?[$id]:[$id,$userId]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
 }
 function pagesDispatch(PDO $pdo,array $actor):void{
