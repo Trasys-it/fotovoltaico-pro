@@ -7,11 +7,10 @@ assert.equal(payment(12000,0,12),1000);assert.throws(()=>estimate({...p,yield:''
 console.log('FCC synthetic checks passed');
 
 const {billAnalysis}=await import('../src/lib/fcc.mjs');
-const bill={f1:65000,f2:35000,f3:20000,billF1:5000,billF2:3000,billF3:2000,billTotal:3050,billVat:22,billMode:'quick'};
+const bill={f1:65000,f2:35000,f3:20000,billF1:5000,billF2:3000,billF3:2000,billTotal:3050,billVat:22,billMode:'standard'};
 const quick=billAnalysis(bill);
 assert.equal(quick.average,.25);assert.equal(quick.price,.25);assert.equal(quick.fixed,0);assert.equal(quick.annualCost,30000);
-const advanced=billAnalysis({...bill,billMode:'advanced',billFixed:100,billPower:150});
-assert.equal(advanced.price,.225);assert.equal(advanced.fixed,3000);assert.equal(advanced.annualCost,30000);
+const fastBill=billAnalysis({...bill,billMode:'fast'});assert.deepEqual(fastBill,quick);
 assert.throws(()=>billAnalysis({...bill,billMode:'advanced',billFixed:2500,billPower:100}));
 assert.throws(()=>billAnalysis({...bill,billF1:0,billF2:0,billF3:0}));
 
@@ -30,7 +29,7 @@ const {monthlyInstallment}=await import('../src/lib/fcc.mjs');assert.match(month
 const {consumptionTotal}=await import('../src/lib/fcc.mjs');
 assert.equal(consumptionTotal(newer),120000);assert.equal(consumptionTotal(newer,true),10000);
 assert.equal(consumptionTotal({...newer,f1:'1234.5',f2:'100.25',f3:'0'}),1334.75);assert.throws(()=>consumptionTotal({...newer,f2:''}));assert.throws(()=>consumptionTotal({...newer,f2:'1.234,56'}));
-for(const schedule of ['day','extended','continuous','evening'])for(const area of [25,400,2000])for(const over100 of ['no','yes'])for(const billMode of ['quick','advanced']){const p={...newer,schedule,area,over100,billMode,billFixed:100,billPower:150,connectionCost:0,purchase:'finance'},b=billAnalysis(p),s=sizingAnalysis(p);assert.equal(s.consumption,b.annual);for(const storage of [false,true]){const v=commercialAnalysis(p,s,storage);assert(Math.abs(v.used+v.grid-b.annual)<1e-6);assert(Math.abs(v.used+v.exported+(storage?s.withStorage.loss:0)-s.production)<1e-6);assert(v.saving<=b.annualCost+1e-6);assert(Math.abs(v.benefit-(v.saving+v.gse+v.cer-v.maintenance))<1e-6);assert(Math.abs((b.net-v.saving*b.period/b.annual)+v.saving*b.period/b.annual-b.net)<1e-6);assert.match(monthlyInstallment(p,v),/indicativa/);}}
+for(const schedule of ['day','extended','continuous','evening'])for(const area of [25,400,2000])for(const over100 of ['no','yes'])for(const billMode of ['standard','fast']){const p={...newer,schedule,area,over100,billMode,billFixed:100,billPower:150,connectionCost:0,purchase:'finance'},b=billAnalysis(p),s=sizingAnalysis(p);assert.equal(s.consumption,b.annual);for(const storage of [false,true]){const v=commercialAnalysis(p,s,storage);assert(Math.abs(v.used+v.grid-b.annual)<1e-6);assert(Math.abs(v.used+v.exported+(storage?s.withStorage.loss:0)-s.production)<1e-6);assert(v.saving<=b.annualCost+1e-6);assert(Math.abs(v.benefit-(v.saving+v.gse+v.cer-v.maintenance))<1e-6);assert(Math.abs((b.net-v.saving*b.period/b.annual)+v.saving*b.period/b.annual-b.net)<1e-6);assert.match(monthlyInstallment(p,v),/indicativa/);}}
 console.log('FCC annual/period totals and 96 commercial scenario checks passed');
 
 const manual=sizingAnalysis({...newer,desiredKwp:50});assert.equal(manual.kwp,50);assert.equal(manual.recommended,80);assert.equal(manual.production,62500);assert.equal(commercialAnalysis({...newer,plantCost:50000},manual).investment,50000);assert.throws(()=>sizingAnalysis({...newer,desiredKwp:81}));assert.throws(()=>sizingAnalysis({...large,desiredKwp:101}));assert.equal(sizingAnalysis({...large,over100:'yes',desiredKwp:150}).kwp,150);assert.equal(sizingAnalysis({...newer,area:1000,desiredKwp:120}).kwp,120);assert.throws(()=>sizingAnalysis({...newer,desiredKwp:0}));
@@ -46,3 +45,5 @@ const {parseItalianNumber}=await import('../src/lib/fcc.mjs');assert.equal(parse
 const reported={...newer,schedule:'evening',f1:35125,f2:37275,f3:62025,billF1:3650,billF2:4075,billF3:6800,billTotal:5100};assert.equal(billAnalysis(reported).annual,134425);assert.equal(billAnalysis(reported).period,14525);assert(Math.abs(billAnalysis(reported).annualCost-5100/1.22/14525*134425)<1e-6);assert(sizingAnalysis(reported).kwp>0);
 
 const {residualAmount,installmentAmount}=await import('../src/lib/fcc.mjs');assert.equal(residualAmount({purchase:'lease',residual:1},{investment:73500}),735);assert.equal(residualAmount({purchase:'rental',residual:5},{investment:73500}),3675);assert.equal(installmentAmount({purchase:'rental',rentalMonthly:1200},{investment:73500}),1200);assert.throws(()=>residualAmount({purchase:'lease',residual:101},{investment:73500}));assert.equal(sizingAnalysis({...newer,area:300,desiredKwp:58.05}).kwp,58.05);
+
+const {fastDirect}=await import('../src/lib/fcc.mjs');assert.deepEqual(fastDirect([35125,37275,62025],65963.12),[28100,7455,12405]);assert.deepEqual(fastDirect([23595,15650,23474],21648.37).map(v=>Math.round(v*100)/100),fastDirect([23595,15650,23474],21648.37).map(v=>Math.round(v*100)/100));const close=(a,b)=>assert(Math.abs(a-b)<1e-6);close(fastDirect([23595,15650,23474],21648.37).reduce((a,b)=>a+b,0),21648.37);close(fastDirect([0,0,0],100).reduce((a,b)=>a+b,0),0);const fastCase=sizingAnalysis({...reported,billMode:'fast',area:300,desiredKwp:58.05,yield:65963.12/58.05});close(fastCase.self,47960);close(fastCase.exported,18003.12);close(fastCase.self+fastCase.grid,134425);close(fastCase.withStorage.used+fastCase.withStorage.exported+fastCase.withStorage.loss,fastCase.production);close(sizingAnalysis({...reported,billMode:'fast',schedule:'continuous',area:300,desiredKwp:58.05,yield:65963.12/58.05}).self,fastCase.self);

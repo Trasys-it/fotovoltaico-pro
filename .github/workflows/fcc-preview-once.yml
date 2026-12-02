@@ -1,4 +1,4 @@
-name: FCC 0.3.20 commercial comparison
+name: FCC 0.3.21 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,7 +35,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.20'));
+          assert(html.includes('FCC 0.3.21'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -87,14 +87,10 @@ jobs:
             assert.match(await page.locator('label').filter({has:page.locator('input[name=f1]')}).innerText(),/08:00–19:00/);
             assert.match(await page.locator('label').filter({has:page.locator('input[name=f2]')}).innerText(),/sabato 07:00–23:00/);
             assert.match(await page.locator('label').filter({has:page.locator('input[name=f3]')}).innerText(),/domenica e festivi nazionali 00:00–24:00/);
-            assert.equal(await page.locator('#bill-mode').inputValue(),'quick');
+            assert.equal(await page.locator('#bill-mode').inputValue(),'standard');
             await fill({f1:'35.125',f2:'37.275',f3:'62.025',billF1:3650,billF2:4075,billF3:6800,billTotal:5100});assert.match(await page.locator('#annual-total').innerText(),/134.425 kWh/);assert.match(await page.locator('#period-total').innerText(),/14.525 kWh/);await fill({f1:'1.234,5',f2:'100,25',f3:0});assert.match(await page.locator('#annual-total').innerText(),/1.334,75 kWh/);await fill({f1:65000,f2:35000,f3:20000});assert.match(await page.locator('#annual-total').innerText(),/120.000 kWh/);await fill({billF1:5000,billF2:3000,billF3:2000,billTotal:3050});assert.match(await page.locator('#period-total').innerText(),/10.000 kWh/);assert.match(await page.locator('#annual-total').innerText(),/120.000 kWh/);
             assert.match(await page.locator('#bill-summary').innerText(),/0,250/);
-            await page.locator('#bill-mode').selectOption('advanced');
-            await fill({billFixed:100,billPower:150});
-            assert.match(await page.locator('#bill-summary').innerText(),/0,225/);
-            await page.locator('#bill-mode').selectOption('quick');
-            assert.equal(await page.locator('input[name=billFixed]').isDisabled(),true);
+            await page.locator('#bill-mode').selectOption('fast');assert.match(await page.locator('#bill-note').innerText(),/80% F1/);assert.match(await page.locator('#bill-summary').innerText(),/0,250/);assert.equal(await page.locator('input[name=billFixed]').count(),0);await page.locator('#bill-mode').selectOption('standard');
             await next();
             await fill({area:600,sqm:5});
             assert.equal(await page.locator('#over100').inputValue(),'no');
@@ -152,7 +148,7 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.3.19' /tmp/fcc-old.html
+          grep -q 'FCC 0.3.20' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
@@ -163,4 +159,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.20 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.21 byte-verified; real authenticated PVGIS test still required.'
