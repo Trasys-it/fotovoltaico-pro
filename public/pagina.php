@@ -11,12 +11,12 @@ if(($_SERVER['HTTP_HOST']??'')!=='staging.fotovoltaicopro.it'||empty($_SERVER['H
 $slug=$_GET['slug']??'';
 if(!is_string($slug)||!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D',$slug)||strlen($slug)>120){http_response_code(404);exit('Pagina non trovata');}
 try{
- $cfgPath='/home/tksitaly/fotovoltaicopro-private/staging/config.json';
+ $cfgPath='/home/tksitaly/fotovoltaicopro-private/staging/config.php';
  if(!is_file($cfgPath))throw new RuntimeException('config');
- $cfg=json_decode((string)file_get_contents($cfgPath),true,512,JSON_THROW_ON_ERROR);
+ $cfg=require $cfgPath;
  if(($cfg['environment']??'')!=='staging'||!is_array($cfg['database']??null))throw new RuntimeException('config');
  $db=$cfg['database'];
- if(($db['host']??'')!=='localhost'||($db['name']??'')!=='tksitaly_fv_stage')throw new RuntimeException('database');
+ if(($db['host']??'')!=='localhost'||($db['name']??'')!=='tksitaly_fv_stage'||($db['user']??'')!=='tksitaly_fv_stage')throw new RuntimeException('database');
  $pdo=new PDO('mysql:host=localhost;dbname=tksitaly_fv_stage;charset=utf8mb4',(string)$db['user'],(string)$db['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $q=$pdo->prepare("SELECT title,summary,body,published_at FROM fvp_pages WHERE slug=? AND status='published' LIMIT 1");
  $q->execute([$slug]);$page=$q->fetch(PDO::FETCH_ASSOC);
