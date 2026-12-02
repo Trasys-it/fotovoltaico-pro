@@ -33,7 +33,8 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)||!staffSessionCheck($pdo,$a,$_SESSION['staff_session']??null)){$reset();$safe();}
   if($method==='POST'){
-   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend','staff_state','staff_revoke','staff_revoke_self','staff_edit','staff_delete','staff_cancel_invite'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend','staff_state','staff_revoke','staff_revoke_self','staff_edit','staff_delete','staff_cancel_invite','page_save','page_publish','page_unpublish'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
+   if(in_array($act,['page_save','page_publish','page_unpublish'],true))pagesDispatch($pdo,$a);
    if(in_array($act,['staff_create','staff_resend','staff_state','staff_revoke','staff_edit','staff_delete','staff_cancel_invite'],true))staffManage($pdo,$dir,$a,$admin);
    if($act==='staff_revoke_self'){
     limitAttempt($dir);$pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
@@ -80,11 +81,13 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
    $reset();$safe();
   }
   $section=$_GET['section']??'home';
-  if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile','users'],true)||!roleAllows($a['role_id'],backendSectionPermission($section)??'')){http_response_code(403);exit('Sezione non autorizzata.');}
+  if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile','users'],true)||!(($section==='pages'&&pagesAllowed($a['role_id'],'edit'))||roleAllows($a['role_id'],backendSectionPermission($section)??''))){http_response_code(403);exit('Sezione non autorizzata.');}
   if(isset($_SESSION['op_mfa'])&&($_SESSION['op_mfa']['until']??0)<time())unset($_SESSION['op_mfa']);
   $staffRows=[];$staffReady=false;if($section==='users'&&($staffReady=staffAvailable($pdo)))$staffRows=$pdo->query("SELECT p.id,p.username,p.email,p.role_id,a.activated_at,i.delivery,i.expires_at,COALESCE(s.status,'active') status,COALESCE(f.first_name,'') first_name,COALESCE(f.last_name,'') last_name,COALESCE(n.nickname,'') nickname FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id LEFT JOIN fvp_staff_profiles f ON f.account_id=p.id LEFT JOIN fvp_user_nicknames n ON n.identity_type='operational' AND n.identity_id=p.id WHERE p.role_id<>'operational_admin' ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
   $ownSessions=$section==='profile'?staffSessionList($pdo,$a):[];$staffHistory=[];$targetSessions=[];$revokeHistory=[];
   if($section==='users'&&$staffReady){$id=filter_var($_GET['manage']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if($id){$target=operationalFind($pdo,$id);if($target&&ordinaryRole($target['role_id']))$targetSessions=staffSessionList($pdo,$target);$q=$pdo->prepare('SELECT h.*,p.username actor_name FROM fvp_staff_history h JOIN fvp_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$staffHistory=$q->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT h.changed_at,p.username actor_name FROM fvp_staff_session_audit h JOIN fvp_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$revokeHistory=$q->fetchAll(PDO::FETCH_ASSOC);}}
+  $pageRows=$section==='pages'?pagesList($pdo,(int)$a['id'],(string)$a['role_id']):[];
+  $pageEdit=$section==='pages'&&isset($_GET['edit'])?pagesFind($pdo,(int)$_GET['edit'],(int)$a['id'],(string)$a['role_id']):null;
   $a['nickname']=nicknameRead($pdo,'operational',(int)$a['id']);require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
