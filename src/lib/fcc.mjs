@@ -42,7 +42,7 @@ export function billAnalysis(p) {
  return {annual,period,net,average:net/period,price:net/period,fixed:0,annualCost:net/period*annual,advanced:false};
 }
 
-export const FCC_ASSUMPTIONS=Object.freeze({gseRate:.08,cerShare:.5,cerRate:.05,efficiency:.9,cycles:200});
+export const FCC_ASSUMPTIONS=Object.freeze({gseRate:.08,cerShare:.5,cerRate:.05,efficiency:.9,cycles:200,directLimit:.9});
 const read=(p,k)=>{if(p[k]==null||String(p[k]).trim()===''||!Number.isFinite(Number(p[k]))||Number(p[k])<0)throw Error('Dato non valido: '+k);return Number(p[k])};
 // Representative week: annual band totals are preserved; no measured hourly load.
 export function weeklyDirect(demand,production,schedule){
@@ -76,14 +76,17 @@ export function sizingAnalysis(p){
  const production=kwp*yieldKwh;
  const demand=['f1','f2','f3'].map(k=>read(p,k));
  const fast=p.billMode==='fast';
- const direct=fast?fastDirect(demand,production):weeklyDirect(demand,production,p.schedule);
+ const rawDirect=fast?fastDirect(demand,production):weeklyDirect(demand,production,p.schedule);
+ const rawSelf=rawDirect.reduce((a,b)=>a+b,0),directLimit=FCC_ASSUMPTIONS.directLimit;
+ const directScale=rawSelf>0?Math.min(1,production*directLimit/rawSelf):0;
+ const direct=rawDirect.map(v=>v*directScale);
  const self=direct.reduce((a,b)=>a+b,0),exported=production-self,grid=consumption-self;
  const {efficiency,cycles}=FCC_ASSUMPTIONS;
  const capacity=Math.floor(Math.min(exported/cycles,grid/(cycles*efficiency),kwp)*10)/10;
  const charged=Math.min(exported,capacity*cycles,grid/efficiency),delivered=charged*efficiency;
  const remaining=demand.map((v,i)=>Math.max(0,v-direct[i]));
  const bands=demand.map((consumption,i)=>{const without=direct[i],withBattery=without+(grid>0?delivered*remaining[i]/grid:0);return {band:'F'+(i+1),consumption,without,withBattery,gridWithout:Math.max(0,consumption-without),gridWith:Math.max(0,consumption-withBattery)};});
- return {fast,bands,consumption,sqm,needed,max,maxAllowed,recommended,custom,kwp,production,self,exported,grid,capacity,limited,capped,withStorage:{used:self+delivered,exported:exported-charged,grid:grid-delivered,loss:charged-delivered}};
+ return {fast,directLimit,rawSelf,prudenceApplied:directScale<1&&rawSelf>0,bands,consumption,sqm,needed,max,maxAllowed,recommended,custom,kwp,production,self,exported,grid,capacity,limited,capped,withStorage:{used:self+delivered,exported:exported-charged,grid:grid-delivered,loss:charged-delivered}};
 }
 export function commercialAnalysis(p,s,storage=false,preview=false){
  const bill=billAnalysis(p),a=FCC_ASSUMPTIONS,v=storage?s.withStorage:{used:s.self,exported:s.exported,grid:s.grid};
