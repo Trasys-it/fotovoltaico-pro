@@ -1,4 +1,4 @@
-name: FCC 0.3.27 commercial comparison
+name: FCC 0.3.28 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -18,6 +18,13 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - name: PHP plugin and adapter checks
+        run: |
+          php -l backend/index.php
+          php -l backend/dashboard-view.php
+          php -l backend/rbac-core.php
+          php -l fcc-runtime/antispam-v1.php
+          php backend/plugins/tps-security/tests/TpsSecurityTest.php
       - run: node tests/fcc.mjs
       - run: npm run build
         env:
@@ -35,7 +42,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.27'));
+          assert(html.includes('FCC 0.3.28'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -45,7 +52,7 @@ jobs:
           node scripts/fcc-import-towns.mjs /tmp/fcc-towns.json
           curl -fLsS --max-time 30 https://raw.githubusercontent.com/RP92/comuni-italiani/e0df3f548dc8ef94e0d30fba69bb5344858ab26f/LICENSE-DATA -o fcc-release/comuni-license-v1.txt
           php -l fcc-runtime/send-proposal-v1.php
-          cp fcc-runtime/send-proposal-v1.php fcc-release/
+          cp fcc-runtime/send-proposal-v1.php fcc-runtime/antispam-v1.php fcc-release/
           php -l fcc-runtime/solar-fsg-v1.php
           cp fcc-runtime/solar-fsg-v1.php fcc-release/
       - name: Browser smoke test of exact release
@@ -150,11 +157,12 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.3.23' /tmp/fcc-old.html
+          grep -q 'FCC 0.3.27' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
           changed=1
+          "${ftp[@]}" --upload-file fcc-release/antispam-v1.php "${base}antispam-v1.php"
           "${ftp[@]}" --upload-file fcc-release/send-proposal-v1.php "${base}send-proposal-v1.php"
           "${ftp[@]}" --output /tmp/fcc-mail-verify "${base}send-proposal-v1.php"
           cmp fcc-release/send-proposal-v1.php /tmp/fcc-mail-verify
@@ -165,4 +173,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.27 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.28 byte-verified; real authenticated PVGIS test still required.'

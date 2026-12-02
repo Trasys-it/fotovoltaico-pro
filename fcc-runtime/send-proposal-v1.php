@@ -15,7 +15,7 @@ $raw=file_get_contents('php://input',false,null,0,64001);if(!is_string($raw)||st
 $data=json_decode($raw,true);
 function emailAddress(mixed $v):string{if(!is_string($v)||strlen($v)>254||!filter_var($v,FILTER_VALIDATE_EMAIL)||preg_match('/[\x00-\x20\x7f]/',$v))throw new InvalidArgumentException('email');return $v;}
 function fccPdf(array $lines):string{
- if(count($lines)<10||count($lines)>500||($lines[0]??'')!=='FOTOVOLTAICO PRO - FCC 0.3.27')throw new InvalidArgumentException('report');
+ if(count($lines)<10||count($lines)>500||($lines[0]??'')!=='FOTOVOLTAICO PRO - FCC 0.3.28')throw new InvalidArgumentException('report');
  $all=[];foreach($lines as $line){if(!is_string($line)||strlen($line)>1000||preg_match('/[\x00-\x1f\x7f]/',$line))throw new InvalidArgumentException('line');
  $line=strtr($line,['€'=>'EUR','–'=>'-','—'=>'-','’'=>"'",'±'=>'+/-','²'=>'2','·'=>' / ']);
  $line=preg_replace('/[^\x20-\x7e]/u','?',$line);if(!is_string($line))throw new InvalidArgumentException('encoding');
@@ -45,7 +45,13 @@ try{
  $root='/home/tksitaly/fotovoltaicopro-private/staging';if(!validPrivate($root,0700))throw new RuntimeException('private');
  require __DIR__.'/../backend/smtp-core.php';
  $cfg=smtpLoad($root);if(!$cfg)throw new RuntimeException('smtp missing');
+ require_once __DIR__.'/../backend/plugins/tps-security/src/TpsSecurity.php';
+ $sec=TpsSecurity::forInstall($root,['staging.fotovoltaicopro.it']);
+ if(!$sec->enabled('smtp'))respond(503,'Attivare TPS Security SMTP nel backend.');
+ $token=$data['token']??null;if(!is_string($token))respond(422,'Controllo anti-spam necessario.');
  reserveSend($root,$to);
+ $verified=$sec->verify('smtp',$token,(string)($_SERVER['REMOTE_ADDR']??''));
+ if(!$verified->allowed)respond(422,'Controllo anti-spam non superato. Riprovare.');
  $ips=gethostbynamel($cfg['host']);if(!$ips)throw new RuntimeException('dns');foreach($ips as $ip)if(!smtpPublicIp($ip))throw new RuntimeException('destination');
  $boundary='fcc-'.bin2hex(random_bytes(24));$ccHeader=strcasecmp($to,$cc)===0?'':"Cc: <".$cc.">\r\n";
  $message="Gentile cliente,\n\nin allegato trova la proposta commerciale preliminare elaborata con Fotovoltaico Pro.\nPer informazioni puo contattare il suo agente di riferimento.\n\nFotovoltaico Pro\nhttps://fotovoltaicopro.it/\n";
