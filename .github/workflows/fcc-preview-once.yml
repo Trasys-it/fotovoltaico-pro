@@ -1,4 +1,4 @@
-name: FCC 0.3.24 commercial comparison
+name: FCC 0.3.25 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -35,7 +35,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.24'));
+          assert(html.includes('FCC 0.3.25'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -127,7 +127,7 @@ jobs:
             assert.equal(await page.locator('#cards article').count(),2);
             for(const article of await page.locator('#cards article').all()){const names=await article.locator('.commercial-details p > span').allTextContents();assert.equal(names[names.indexOf('Risparmio operativo annuale (prima imposte)')+1],'Rata mensile impianto');assert.match(await article.locator('.commercial-summary p').filter({hasText:'Rata mensile impianto'}).innerText(),/indicativa/);}
             assert.equal(await page.locator('#cards .commercial-summary .operating-savings').filter({hasText:'Risparmio operativo mensile medio'}).count(),2);
-            assert.match(await page.locator('#cards .commercial-details').first().textContent(),/100 kWp/);assert.equal(await page.locator('#cards .commercial-summary').count(),2);assert.equal(await page.locator('#cards .coverage-status').count(),2);for(const article of await page.locator('#cards article').all()){const summary=article.locator('.commercial-summary');const status=await summary.locator('.coverage-status').innerText();const advantage=summary.locator('.advantage-row');assert.equal(await advantage.count(),status.includes('non copre interamente')?0:1);if(await advantage.count()){assert.match(await advantage.innerText(),/Vantaggio mensile dopo il pagamento della rata/);assert.equal(await advantage.evaluate(el=>getComputedStyle(el).color),'rgb(16, 74, 41)');}}assert.match(await page.locator('#energy-money').innerText(),/Risparmio sulla bolletta analizzata/);
+            assert.match(await page.locator('#cards .commercial-details').first().textContent(),/100 kWp/);assert.equal(await page.locator('#cards .commercial-summary').count(),2);assert.equal(await page.locator('#cards .coverage-status').count(),2);for(const article of await page.locator('#cards article').all()){const summary=article.locator('.commercial-summary');const status=await summary.locator('.coverage-status').innerText();const advantage=summary.locator('.advantage-row');assert.equal(await advantage.count(),status.includes('non copre interamente')?0:1);if(await advantage.count()){assert.match(await advantage.innerText(),/Vantaggio mensile dopo il pagamento della rata/);assert.equal(await advantage.evaluate(el=>getComputedStyle(el).color),'rgb(16, 74, 41)');}}assert.doesNotMatch(await page.locator('#cards').textContent(),/Copertura rata con risparmio operativo/);assert.match(await page.locator('#energy-money').innerText(),/Risparmio sulla bolletta analizzata/);
             assert.match(await page.locator('#report-inputs').innerText(),/Bolletta|Consumi F1/);
             const download=page.waitForEvent('download');await page.locator('#download').click();assert.equal((await download).suggestedFilename(),'FCC-proposta-commerciale.pdf');
             assert.deepEqual(errors,[]);
@@ -159,4 +159,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.24 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.25 byte-verified; real authenticated PVGIS test still required.'
