@@ -137,12 +137,14 @@ try{
     $q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');
     $q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);
     if($q->rowCount()===1){try{
-      if($act==='tps_security_activate'){foreach(TpsSecurity::SERVICES as $name=>$meta){if($name!=='smtp'&&!empty($_POST['service_'.$name]))throw new RuntimeException('unsupported service');}}
+      if($act==='tps_security_activate'){foreach(TpsSecurity::SERVICES as $name=>$meta){if($name!=='smtp'&&!empty($_POST['service_'.$name]))throw new DomainException('unsupported service');}}
+      if($act==='tps_security_activate'&&!in_array('sqlite',PDO::getAvailableDrivers(),true))throw new RuntimeException('sqlite missing');
+      if($act==='tps_security_activate'&&!extension_loaded('curl'))throw new RuntimeException('curl missing');
       $notice=tpsSecurityAdminHandle(fvpTpsSecurity($dir),$act,$_POST,(string)($_SERVER['REMOTE_ADDR']??''));
       $ok=$act!=='tps_security_activate'||str_starts_with($notice,'Verifica riuscita.');
-    }catch(Throwable $ex){$notice='Configurazione non aggiornata. In questa versione è supportato solo SMTP; verificare chiavi, domini e requisiti PHP.';}}
+    }catch(Throwable $ex){error_log('FVP TPS Security action failure: '.get_class($ex));$notice=match(true){$ex instanceof DomainException=>'Selezionare solo Invii email da moduli (SMTP): gli altri servizi non sono ancora collegati.', $ex->getMessage()==='sqlite missing'=>'Attivazione non riuscita: estensione PHP pdo_sqlite assente sul server.', $ex->getMessage()==='curl missing'=>'Attivazione non riuscita: estensione PHP cURL assente sul server.', $ex instanceof PDOException=>'Attivazione non riuscita: archivio SQLite anti-riutilizzo non disponibile. Verificare permessi e driver.', $ex instanceof InvalidArgumentException=>'Chiavi o domini non validi.', default=>'Configurazione non aggiornata: verifica archivio privato e requisiti PHP.'};}}
    }
-   auditEvent($pdo,$act,$ok?'success':'failure');$_SESSION['tps_security_notice']=$notice;header('Location: ./?section=security',true,303);exit;
+   auditEvent($pdo,$act,$ok?'success':'failure');$_SESSION['tps_security_notice']=$notice;header('Location: ./?section=security#tps-security',true,303);exit;
   }
   if(in_array($act,['plugin_prepare','plugin_install','plugin_remove'],true)){
    limitAttempt($dir);
