@@ -1,4 +1,4 @@
-name: FCC 0.3.28 commercial comparison
+name: FCC 0.3.29 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -42,7 +42,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.28'));
+          assert(html.includes('FCC 0.3.29'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -140,6 +140,17 @@ jobs:
             assert.match(await page.locator('#report-inputs').innerText(),/Bolletta|Consumi F1/);
             const download=page.waitForEvent('download');await page.locator('#download').click();assert.equal((await download).suggestedFilename(),'FCC-proposta-commerciale.pdf');
             assert.equal(await page.locator('#send-proposal').count(),1);await page.locator('#send-proposal').click();assert.match(await page.locator('#send-status').innerText(),/email cliente e agente/);assert.deepEqual(errors,[]);
+            for(const width of [320,375,390,768,1024,1440]){
+              await page.setViewportSize({width,height:800});
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Horizontal overflow at '+width);
+              assert(await page.locator('#send-proposal').evaluate(el=>el.getBoundingClientRect().height>=44));
+              await page.locator('[data-jump="0"]').click();
+              assert.equal(await page.locator('#step-count').innerText(),'Passo 1 di 8');
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'First step overflow at '+width);
+              for(let i=0;i<7;i++){await next();assert.equal(await page.locator('#step-count').innerText(),'Passo '+(i+2)+' di 8');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Step overflow '+(i+2)+' at '+width);}
+              await page.locator('#calculate').click();await page.locator('#results').waitFor({state:'visible'});
+            }
+            assert.deepEqual(errors,[]);
           } finally {await browser.close();}
           NODE
       - name: Update only FCC with preserved rollback
@@ -157,7 +168,7 @@ jobs:
           base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.3.27' /tmp/fcc-old.html
+          grep -q 'FCC 0.3.28' /tmp/fcc-old.html
           changed=0
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
           trap rollback EXIT
@@ -173,4 +184,4 @@ jobs:
           for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
             test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
           done
-          echo 'FCC 0.3.28 byte-verified; real authenticated PVGIS test still required.'
+          echo 'FCC 0.3.29 byte-verified; real authenticated PVGIS test still required.'
