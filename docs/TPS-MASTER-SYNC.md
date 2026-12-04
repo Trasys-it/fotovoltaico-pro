@@ -22,3 +22,8 @@ Import runtime/editor: f6de28365d9764ef95fc95c535a2dbfcdd8c46fc
 - Imported master Decap 3.19.0 build script, content CLI, cron and blog/pages schema snapshots. Local types: Italian only, Post and Pagine, core_pages disabled in both environments.
 - Schema snapshots require validation against FVP theme build; translation schema and media configuration remain to be integrated. CLI and cron copied but not registered or executed; no production environment enabled.
 - No database or server changes. Next: connect core auth and runtime after migration, install theme package and regenerate FVP schemas, validate editorial roles and deploy workflow.
+
+## Transitional editor routing
+- Added authenticated staging bridge to official editor HTTP handler before legacy POST form dispatcher; existing session and role checks retained; master operationalSectionAllowed helper used for navigation and section authorization.
+- Bridge remains disabled without private opt-in marker and built Decap bundle. No marker created. This is a local temporary integration, not a master change or full Core upgrade; retire on complete migration.
+- Existing master publishing role policy unchanged; user requirement for autonomous Editor publication still needs master review. No database changes, tests or deploy performed. Before opt-in: backup, verify all dependencies, content schemas, media, publish workflow and RBAC/CSRF tests.
