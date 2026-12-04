@@ -1,4 +1,4 @@
-name: FCC 0.3.32 commercial comparison
+name: FCC 0.3.33 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -48,7 +48,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.32'));
+          assert(html.includes('FCC 0.3.33'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -127,7 +127,10 @@ jobs:
             assert.equal(await page.locator('input[name=gseRate]').inputValue(),'0.08');
             await fill({gseRate:.09,cerEffective:.03});
             await next();
-            await fill({plantCost:96000,maintenance:1000,batteryCost:500});
+            await page.waitForFunction(()=>document.querySelector('#offer-product').value==='100'&&!document.querySelector('#offer-apply').disabled);
+            assert.match(await page.locator('#offer-status').innerText(),/96.000,00.*Con assistenza/);
+            await page.locator('#offer-apply').click();assert.equal(await page.locator('input[name=plantCost]').inputValue(),'96000');
+            await fill({maintenance:1000,batteryCost:500});
             assert.equal(await page.locator('#energy-money table').first().locator('thead th').count(),3);assert.match(await page.locator('#energy-money').innerText(),/96.000,00 €/);assert.doesNotMatch(await page.locator('#energy-money').innerText(),/Risparmio economico per fascia/);assert.equal(await page.locator('#energy-money .band-chart').count(),0);assert.match(await page.locator('#energy-money').innerText(),/Risparmio mensile complessivo/);assert.equal(await page.locator('#energy-money .revenue-table').count(),4);
             assert.match(await page.locator('#price-pv-size').innerText(),/100 kWp/);
             assert.match(await page.locator('#price-battery-size').innerText(),/kWh/);
@@ -188,7 +191,7 @@ jobs:
           trap rollback EXIT
           for path in /backend/ /fcc/index.php; do test "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
           for f in $files; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
-          grep -q 'FCC 0.3.31' "$backup/fcc/fcc-app.inc.php"
+          grep -q 'FCC 0.3.32' "$backup/fcc/fcc-app.inc.php"
           upload(){ "${ftp[@]}" --upload-file "$1" "$base$2"; "${ftp[@]}" --output "$backup/verify" "$base$2"; cmp "$1" "$backup/verify"; }
           printf '%s\n' '<?php if (!defined("FCC_APP_RENDER")) { http_response_code(403); exit; } ?>' > /tmp/fcc-app.inc.php
           cat fcc-release/index.html >> /tmp/fcc-app.inc.php
