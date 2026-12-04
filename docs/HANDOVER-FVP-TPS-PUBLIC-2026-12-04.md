@@ -1,0 +1,2 @@
+# FVP public theme
+Base FCC ca77201bb3883d6593659a9a82a9633d1817cbc5; local theme from 1c43083b5b370ab1a8073aa2692f0804eb1accb4; official TPS master 604bab734891ef4e5e52696b1eaf6c8812a23910. Eight public Markdown posts from homepage. Public-only staging deployment, no FCC/backend writes. Editor database import and publishing not yet integrated or verified. Existing staged photographs reused. Rollback restores four prior public pages; newly created pages may remain after a failed deploy. No production deployment.
