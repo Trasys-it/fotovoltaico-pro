@@ -62,15 +62,41 @@ jobs:
           base="ftp://$FTP_SERVER:21/"
           backup=$(mktemp -d); chmod 700 "$backup"
           changed=0
-          rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then for f in index.html configuratore/index.html robots.txt sitemap.xml; do "${ftp[@]}" --upload-file "$backup/$f" "$base$f" || true; done; fi; rm -rf "$backup"; }
+          : > "$backup/existing"
+          : > "$backup/created"
+          rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then
+            while IFS= read -r f; do echo "Restore $f"; "${ftp[@]}" --upload-file "$backup/$f" "$base$f" || true; done < "$backup/existing"
+            while IFS= read -r f; do echo "Remove new $f"; "${ftp[@]}" --quote "DELE /$f" --output /dev/null "$base" || true; done < "$backup/created"
+          fi; rm -rf "$backup"; }
           trap rollback EXIT
           for path in / /backend/ /fcc/; do test "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
-          for f in index.html configuratore/index.html robots.txt sitemap.xml fcc/fcc-app.inc.php; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
-          upload(){ "${ftp[@]}" --upload-file "dist/$1" "$base$1"; "${ftp[@]}" --output "$backup/verify" "$base$1"; cmp "dist/$1" "$backup/verify"; }
+          # FCC must exist; it is never included in the writable allowlist.
+          echo 'Check protected FCC template'
+          "${ftp[@]}" --output "$backup/fcc-before" "${base}fcc/fcc-app.inc.php"
+          test -s "$backup/fcc-before"
+          files=(brand/fvp-logo.svg tps-avviso.js privacy/index.html blog/index.html blog/come-funziona-il-fotovoltaico/index.html blog/risparmio-e-autoconsumo/index.html blog/scegliere-impianto/index.html blog/ambiente-e-decarbonizzazione/index.html blog/incentivi-e-investimenti/index.html blog/aspetti-tecnici-e-realizzazione/index.html blog/carbon-footprint-esg/index.html blog/analisi-economica/index.html)
+          if [ -d dist/_astro ]; then while IFS= read -r f; do files+=("${f#dist/}"); done < <(find dist/_astro -type f); fi
+          files+=(configuratore/index.html robots.txt sitemap.xml index.html)
+          for f in "${files[@]}"; do
+            test -s "dist/$f"
+            echo "Backup check: $f"
+            mkdir -p "$backup/$(dirname "$f")"
+            if "${ftp[@]}" --output "$backup/$f" "$base$f"; then
+              echo "$f" >> "$backup/existing"
+            else
+              rc=$?
+              if [ "$rc" != 78 ]; then exit "$rc"; fi
+              echo "New public file: $f"
+              echo "$f" >> "$backup/created"
+            fi
+          done
           changed=1
-          for f in brand/fvp-logo.svg tps-avviso.js privacy/index.html blog/index.html blog/come-funziona-il-fotovoltaico/index.html blog/risparmio-e-autoconsumo/index.html blog/scegliere-impianto/index.html blog/ambiente-e-decarbonizzazione/index.html blog/incentivi-e-investimenti/index.html blog/aspetti-tecnici-e-realizzazione/index.html blog/carbon-footprint-esg/index.html blog/analisi-economica/index.html; do upload "$f"; done
-          if [ -d dist/_astro ]; then while IFS= read -r f; do upload "${f#dist/}"; done < <(find dist/_astro -type f); fi
-          for f in configuratore/index.html robots.txt sitemap.xml index.html; do upload "$f"; done
-          "${ftp[@]}" --output "$backup/fcc-after" "${base}fcc/fcc-app.inc.php"; cmp "$backup/fcc/fcc-app.inc.php" "$backup/fcc-after"
+          for f in "${files[@]}"; do
+            echo "Upload and verify: $f"
+            "${ftp[@]}" --upload-file "dist/$f" "$base$f"
+            "${ftp[@]}" --output "$backup/verify" "$base$f"
+            cmp "dist/$f" "$backup/verify"
+          done
+          "${ftp[@]}" --output "$backup/fcc-after" "${base}fcc/fcc-app.inc.php"; cmp "$backup/fcc-before" "$backup/fcc-after"
           for path in / /blog/ /configuratore/ /fcc/ /backend/; do test "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
           echo 'Public theme deployed; FCC template unchanged.'
