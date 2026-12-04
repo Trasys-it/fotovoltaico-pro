@@ -37,3 +37,7 @@ Import runtime/editor: f6de28365d9764ef95fc95c535a2dbfcdd8c46fc
 - Master checked: 4515e2b42eb380163d31090d7980fafa5cca4072. Pinned published package 0.5.1 via GitHub Packages; package availability/access and builds not verified.
 - Added local brand, Italian dictionaries, token stylesheet, existing logo, content collections and master views for blog/post/page. Existing homepage/configurator/FCC left intact pending visual integration; no old editorial content migrated. Search route excluded until released package supports it.
 - Build needs read:packages access and registry authentication; existing workflows not yet adapted. No deployment. Check single-language schema, asset paths, routes, privacy/cookie semantics, build and FCC before enabling.
+
+## Public layout conversion
+- Home and /configuratore/ now render inside official Base.astro, retaining content and existing anchor URLs; removed duplicate header/footer/cookie UI and reused theme chrome. Scoped local page CSS. FCC application untouched.
+- Build/test workflow for integration branch uses package read permission and Node registry auth; no deployment. Existing FCC regression tests and PHP syntax checks are included. Package access across owners is not guaranteed. Cookie storage policy and actual rendering must be checked before release.
