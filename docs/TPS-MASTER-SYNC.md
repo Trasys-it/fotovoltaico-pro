@@ -27,3 +27,8 @@ Import runtime/editor: f6de28365d9764ef95fc95c535a2dbfcdd8c46fc
 - Added authenticated staging bridge to official editor HTTP handler before legacy POST form dispatcher; existing session and role checks retained; master operationalSectionAllowed helper used for navigation and section authorization.
 - Bridge remains disabled without private opt-in marker and built Decap bundle. No marker created. This is a local temporary integration, not a master change or full Core upgrade; retire on complete migration.
 - Existing master publishing role policy unchanged; user requirement for autonomous Editor publication still needs master review. No database changes, tests or deploy performed. Before opt-in: backup, verify all dependencies, content schemas, media, publish workflow and RBAC/CSRF tests.
+
+## Master update PR #67 — search
+- New master SHA 2353c209fec62ff3752f34db2d1bb3c44ca082b1; refreshed content core/store/publish and CLI, imported search index, HTTP endpoint, test and documentation exactly from master.
+- Theme search is marked in development in master changelog; package 0.5.1 does not establish that it contains the new search changes. Do not claim search frontend or new release installed.
+- Search endpoint not deployed or enabled. Before deploy verify public endpoint, staging isolation, index refresh, published-only results, schemas and frontend route. Tests not executed.
