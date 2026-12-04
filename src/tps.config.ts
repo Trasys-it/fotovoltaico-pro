@@ -1,0 +1,3 @@
+import { defineTheme } from '@edomea/tps-theme/config';
+import { site, env } from './site';
+export default defineTheme<'it'>({site,env,brand:{logo:'/brand/fvp-logo.svg',logoHeader:{width:260,height:50},logoFooter:{width:260,height:50},ogImage:'/foto/impianto-industriale.webp',themeColor:'#2B5E53',photoFallback:'/favicon.svg'},nav:()=>[['/#guida','Le guide'],['/#imprese','Per le imprese'],['/blog/','Approfondimenti'],['/configuratore/','Configuratore']],footerLinks:()=>[[{href:'/blog/',label:'Approfondimenti'},{href:'/configuratore/',label:'Configuratore'}],[{href:'/#privacy',label:'Privacy e cookie'}]],cookieScript:'/tps-avviso.js'});
