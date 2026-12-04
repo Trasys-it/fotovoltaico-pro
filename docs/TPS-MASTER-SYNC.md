@@ -12,3 +12,8 @@ Import runtime/editor: f6de28365d9764ef95fc95c535a2dbfcdd8c46fc
 - Blocco: autenticazione e tabelle fvp_ vs twc_; serve migrazione verificata, backup e controllo delle dipendenze specifiche uPakk.
 - Prossimo: inventario tabelle e migrazione staging, configurazione istanza, integrazione runtime/editor, schemi contenuti e build Decap, tema master 0.5.1.
 - Test/build/deploy non eseguiti. Nessuna modifica al master.
+
+## Instance configuration and migration preflight
+- Added unmodified master site-config.php and local site.php (staging only; owner/version provisional, production disabled). Not wired into live entrypoints yet.
+- Added read-only tpsFvpMigrationPlan(PDO): inventories known legacy tables, flags collisions and unclassified names; no rename or writes. Candidate list requires schema/FK/backup validation against real staging before migration.
+- Existing app.key and private directory must be preserved. No migration executed. No PHP lint/build/deploy yet.
