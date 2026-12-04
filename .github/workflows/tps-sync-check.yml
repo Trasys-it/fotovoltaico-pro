@@ -17,9 +17,14 @@ jobs:
           node-version: '22'
           registry-url: https://npm.pkg.github.com
           scope: '@edomea'
+      - name: Fetch exact official theme source
+        run: |
+          git clone --no-checkout https://github.com/edomea/upakk.git "$RUNNER_TEMP/tps-master"
+          git -C "$RUNNER_TEMP/tps-master" checkout --detach 4515e2b42eb380163d31090d7980fafa5cca4072
+          mkdir -p .tps-master
+          cp -a "$RUNNER_TEMP/tps-master/tps/themes/tps-base" .tps-master/theme
+          node -e "const p=require('./package.json'); p.dependencies['@edomea/tps-theme']='file:.tps-master/theme'; require('fs').writeFileSync('package.json',JSON.stringify(p,null,2))"
       - run: npm install --no-audit --no-fund
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: node tests/fcc.mjs
       - run: find backend -type f -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: npm run build

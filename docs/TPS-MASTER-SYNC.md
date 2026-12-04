@@ -41,3 +41,6 @@ Import runtime/editor: f6de28365d9764ef95fc95c535a2dbfcdd8c46fc
 ## Public layout conversion
 - Home and /configuratore/ now render inside official Base.astro, retaining content and existing anchor URLs; removed duplicate header/footer/cookie UI and reused theme chrome. Scoped local page CSS. FCC application untouched.
 - Build/test workflow for integration branch uses package read permission and Node registry auth; no deployment. Existing FCC regression tests and PHP syntax checks are included. Package access across owners is not guaranteed. Cookie storage policy and actual rendering must be checked before release.
+
+## CI fix — package ETARGET
+Run 47384076532 failed at npm install: no matching version @edomea/tps-theme@0.5.1. CI now consumes the exact master checkout 4515e2b42eb380163d31090d7980fafa5cca4072 via local npm file dependency, without a separate fork or paid service. The temporary package override exists only in CI. Production/deploy workflows still require alignment; no deployment. New check result pending.
