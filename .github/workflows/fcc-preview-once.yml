@@ -158,7 +158,7 @@ jobs:
             assert.deepEqual(errors,[]);
           } finally {await browser.close();}
           NODE
-      - name: Install protected FCC and administrative access on staging
+      - name: Correct staging FCC entrypoint and session gate
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
@@ -171,24 +171,23 @@ jobs:
           base="ftp://$FTP_SERVER:21/"
           backup=$(mktemp -d)
           chmod 700 "$backup"
-          existing="backend/index.php backend/dashboard-view.php backend/rbac-core.php fcc/index.html fcc/solar-fsg-v1.php fcc/send-proposal-v1.php fcc/antispam-v1.php"
-          changed=0
-          rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then for f in $existing; do "${ftp[@]}" --upload-file "$backup/$f" "$base$f" || true; done; fi; rm -rf "$backup"; }
-          trap rollback EXIT
-          for path in / /backend/ /fcc/; do test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
-          for f in $existing; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
-          grep -q 'FCC 0.3.29' "$backup/fcc/index.html"
-          # Do not replace an unknown local Apache configuration.
-          if "${ftp[@]}" --output "$backup/old-htaccess" "${base}fcc/.htaccess"; then echo 'Existing FCC .htaccess detected; manual review required.'; exit 1; fi
+          trap 'rm -rf "$backup"' EXIT
+          for path in / /backend/ /fcc/; do
+            code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")
+            test "$code" = 401
+          done
+          for f in backend/fcc-access-core.php fcc/index.php fcc/index.html fcc/.htaccess fcc/antispam-v1.php fcc/send-proposal-v1.php; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
+          grep -q 'FCC 0.3.30' "$backup/fcc/index.html"
           upload(){ "${ftp[@]}" --upload-file "$1" "$base$2"; "${ftp[@]}" --output "$backup/verify" "$base$2"; cmp "$1" "$backup/verify"; }
-          changed=1
-          upload backend/fcc-access-core.php backend/fcc-access-core.php
-          for f in rbac-core.php dashboard-view.php index.php; do upload "backend/$f" "backend/$f"; done
-          upload fcc-runtime/index.php fcc/index.php
-          upload fcc-runtime/comuni-protected-v1.php fcc/comuni-protected-v1.php
-          for f in solar-fsg-v1.php send-proposal-v1.php antispam-v1.php; do upload "fcc-runtime/$f" "fcc/$f"; done
-          upload fcc-release/index.html fcc/index.html
-          # Install deny rules last; rollback leaves access closed rather than exposing content.
+          # PHP guard is part of the template itself, independent of Apache denial.
+          printf '%s\n' '<?php if (!defined("FCC_APP_RENDER")) { http_response_code(403); exit; } ?>' > /tmp/fcc-app.inc.php
+          cat fcc-release/index.html >> /tmp/fcc-app.inc.php
+          upload /tmp/fcc-app.inc.php fcc/fcc-app.inc.php
+          upload fcc-runtime/entry.html fcc/index.html
           upload fcc-runtime/.htaccess fcc/.htaccess
-          for path in /backend/ /fcc/ /fcc/index.php /fcc/index.html /fcc/comuni-protected-v1.php /fcc/send-proposal-v1.php; do code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); case "$code" in 401|403) ;; *) exit 1;; esac; done
-          echo 'FCC 0.3.30 deployed and byte verified; authenticated access and Apache denial must be manually tested before uploading confidential price lists.'
+          upload backend/fcc-access-core.php backend/fcc-access-core.php
+          upload fcc-runtime/index.php fcc/index.php
+          upload fcc-runtime/antispam-v1.php fcc/antispam-v1.php
+          upload fcc-runtime/send-proposal-v1.php fcc/send-proposal-v1.php
+          for path in /backend/ /fcc/ /fcc/index.php /fcc/index.html /fcc/fcc-app.inc.php /fcc/send-proposal-v1.php; do code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); case "$code" in 401|403) ;; *) exit 1;; esac; done
+          echo 'FCC entrypoint corrected; authenticated manual check still required.'

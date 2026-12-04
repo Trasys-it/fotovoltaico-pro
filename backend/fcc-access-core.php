@@ -29,7 +29,7 @@ function fccSessionValid(?string $hash,array $session,int $now):bool{
 }
 function fccRequireEnvironment():void{
  header('Cache-Control: no-store, private');header('X-Robots-Tag: noindex, nofollow');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');header('X-Frame-Options: DENY');
- if(($_SERVER['HTTP_HOST']??'')!=='staging.fotovoltaicopro.it'||empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'||(empty($_SERVER['REMOTE_USER'])&&empty($_SERVER['PHP_AUTH_USER']))){http_response_code(403);exit;}
+ if(($_SERVER['HTTP_HOST']??'')!=='staging.fotovoltaicopro.it'||empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'){http_response_code(403);exit;}
 }
 function fccRequireSession():void{
  fccRequireEnvironment();

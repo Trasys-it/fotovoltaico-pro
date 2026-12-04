@@ -19,7 +19,7 @@ try{
  }
  if(fccSessionValid($hash,$_SESSION,time())){
   $csrf=htmlspecialchars($_SESSION['csrf'],ENT_QUOTES,'UTF-8');session_write_close();
-  $html=file_get_contents(__DIR__.'/index.html');if(!is_string($html)){http_response_code(503);exit;}
+  define('FCC_APP_RENDER',true);ob_start();require __DIR__.'/fcc-app.inc.php';$html=ob_get_clean();if(!is_string($html)){http_response_code(503);exit;}
   $logout='<form method="post" action="/fcc/" style="text-align:right;margin:0 0 12px"><input type="hidden" name="csrf" value="'.$csrf.'"><button type="submit" name="action" value="logout">Esci da FCC</button></form>';
   echo str_replace('<body><main>','<body><main>'.$logout,$html);exit;
  }

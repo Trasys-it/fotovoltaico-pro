@@ -10,7 +10,7 @@ header('X-Robots-Tag: noindex, nofollow');
 function respond(int $code,string $message):never{http_response_code($code);echo json_encode(['message'=>$message],JSON_UNESCAPED_UNICODE);exit;}
 if(($_SERVER['HTTP_HOST']??'')!=='staging.fotovoltaicopro.it'||empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'||($_SERVER['REQUEST_METHOD']??'')!=='POST'||($_SERVER['HTTP_ORIGIN']??'')!=='https://staging.fotovoltaicopro.it'||($_SERVER['HTTP_X_FCC_REQUEST']??'')!=='send-proposal')respond(403,'Richiesta non consentita.');
 // Explicit server authentication, not an application/backend login.
-if(empty($_SERVER['REMOTE_USER'])&&empty($_SERVER['PHP_AUTH_USER']))respond(403,'Accesso staging necessario.');
+// FCC session is mandatory; outer staging authentication remains managed by hosting.
 if(!preg_match('~^application/json(?:;.*)?$~i',$_SERVER['CONTENT_TYPE']??'')||(int)($_SERVER['CONTENT_LENGTH']??0)>64000)respond(413,'Richiesta non valida.');
 $raw=file_get_contents('php://input',false,null,0,64001);if(!is_string($raw)||strlen($raw)>64000)respond(413,'Richiesta troppo grande.');
 $data=json_decode($raw,true);
