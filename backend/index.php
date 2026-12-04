@@ -14,6 +14,7 @@ require __DIR__.'/i18n.php';
 header('Content-Language: '.webCoreLanguage());
 require __DIR__.'/smtp-core.php';
 require_once __DIR__.'/fcc-access-core.php';
+require_once __DIR__.'/fcc-catalog.php';
 require_once __DIR__.'/plugins/tps-security/src/TpsSecurity.php';
 require_once __DIR__.'/plugins/tps-security/src/admin.php';
 function fvpTpsSecurity(string $dir):TpsSecurity{return TpsSecurity::forInstall($dir,['staging.fotovoltaicopro.it']);}
@@ -123,10 +124,17 @@ try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
   if($act==='logout'){if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);auditEvent($pdo,'logout','success');}$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','plugin_prepare','plugin_install','plugin_remove','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke','tps_security_keys','tps_security_activate','tps_security_disable','fcc_password_save'],true))throw new RuntimeException('action');
+  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','plugin_prepare','plugin_install','plugin_remove','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke','tps_security_keys','tps_security_activate','tps_security_disable','fcc_password_save','fcc_catalog_import'],true))throw new RuntimeException('action');
   if($view==='dashboard'){
    $permission=is_string($act)?backendActionPermission($act):null;
    if($permission===null||!roleAllows(legacyBackendRole($admin),$permission)){auditEvent($pdo,'authorization_denied','failure');http_response_code(403);exit('Operazione non autorizzata.');}
+  }
+  if($act==='fcc_catalog_import'){
+   if($view!=='dashboard'||!$admin||!roleAllows(legacyBackendRole($admin),'security.manage')){http_response_code(403);exit;}
+   limitAttempt($dir);$pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;$raw=$_POST['catalog_json']??null;$ok=false;$notice='Autenticazione amministratore non riuscita.';
+   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
+   if($step!==null){$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()===1){try{if(!is_string($raw))throw new InvalidArgumentException('Listino mancante.');$n=fccCatalogImport($pdo,$raw);$ok=true;$notice='Importazione riuscita: '.$n.' configurazioni e '.($n*4).' rate.';}catch(InvalidArgumentException $ex){$notice=$ex->getMessage();}catch(Throwable $ex){$notice='Importazione non riuscita: formato, duplicato o permessi database. Nessun listino parziale salvato.';}}}
+   auditEvent($pdo,$act,$ok?'success':'failure');$_SESSION['fcc_notice']=['ok'=>$ok,'message'=>$notice];header('Location: ./?section=fcc',true,303);exit;
   }
   if($act==='fcc_password_save'){
    if($view!=='dashboard'||!$admin||!roleAllows(legacyBackendRole($admin),'security.manage')){http_response_code(403);exit;}

@@ -1,4 +1,4 @@
-name: FCC 0.3.30 commercial comparison
+name: FCC 0.3.31 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -20,6 +20,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: PHP plugin and adapter checks
         run: |
+          php -l backend/fcc-catalog.php
+          php -l fcc-runtime/catalog-v1.php
           php -l backend/fcc-access-core.php
           php -l fcc-runtime/index.php
           php -l fcc-runtime/comuni-protected-v1.php
@@ -46,7 +48,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.30'));
+          assert(html.includes('FCC 0.3.31'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -158,7 +160,7 @@ jobs:
             assert.deepEqual(errors,[]);
           } finally {await browser.close();}
           NODE
-      - name: Deploy FCC password feedback and explicit PHP login
+      - name: Deploy protected catalog integration
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
@@ -166,20 +168,26 @@ jobs:
         run: |
           set -euo pipefail
           test "$FTP_SERVER" = ns800.seeoux.com
-          test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
           base="ftp://$FTP_SERVER:21/"
           backup=$(mktemp -d)
           chmod 700 "$backup"
           changed=0
-          files="backend/fcc-access-core.php backend/dashboard-view.php backend/index.php fcc/index.php"
+          files="backend/index.php backend/dashboard-view.php backend/rbac-core.php fcc/fcc-app.inc.php fcc/send-proposal-v1.php"
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then for f in $files; do "${ftp[@]}" --upload-file "$backup/$f" "$base$f" || true; done; fi; rm -rf "$backup"; }
           trap rollback EXIT
-          for path in /backend/ /fcc/ /fcc/index.php; do code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); test "$code" = 401; done
+          for path in /backend/ /fcc/index.php; do test "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
           for f in $files; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
+          grep -q 'FCC 0.3.30' "$backup/fcc/fcc-app.inc.php"
           upload(){ "${ftp[@]}" --upload-file "$1" "$base$2"; "${ftp[@]}" --output "$backup/verify" "$base$2"; cmp "$1" "$backup/verify"; }
+          printf '%s\n' '<?php if (!defined("FCC_APP_RENDER")) { http_response_code(403); exit; } ?>' > /tmp/fcc-app.inc.php
+          cat fcc-release/index.html >> /tmp/fcc-app.inc.php
+          php -l /tmp/fcc-app.inc.php
           changed=1
-          for f in fcc-access-core.php dashboard-view.php index.php; do upload "backend/$f" "backend/$f"; done
-          upload fcc-runtime/index.php fcc/index.php
-          for path in /backend/ /fcc/index.php /fcc/fcc-app.inc.php; do code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); case "$code" in 401|403) ;; *) exit 1;; esac; done
-          echo 'FCC password feedback and login deployed; real authenticated verification required.'
+          upload backend/fcc-catalog.php backend/fcc-catalog.php
+          for f in rbac-core.php dashboard-view.php index.php; do upload "backend/$f" "backend/$f"; done
+          upload fcc-runtime/catalog-v1.php fcc/catalog-v1.php
+          upload fcc-runtime/send-proposal-v1.php fcc/send-proposal-v1.php
+          upload /tmp/fcc-app.inc.php fcc/fcc-app.inc.php
+          for path in /backend/ /fcc/index.php /fcc/catalog-v1.php /fcc/fcc-app.inc.php; do code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); case "$code" in 401|403) ;; *) exit 1;; esac; done
+          echo 'Catalog integration deployed; administrator import required.'

@@ -104,7 +104,9 @@ export function residualAmount(p,v){
  if(percent>100)throw Error('Riscatto: percentuale compresa tra 0 e 100.');
  return v.investment*percent/100;
 }
+function dllRate(p,v){if(!p.dllAmount||!['lease','rental'].includes(p.purchase))return undefined;if(v.connectionPending||Math.abs(v.investment-Number(p.dllPrice))>0.005||Math.abs(Number(p.desiredKwp)-Number(p.dllKwp))>0.001)return null;return read(p,'dllAmount')/(p.dllPeriod==='quarterly'?3:1);}
 export function installmentAmount(p,v){
+ const dll=dllRate(p,v);if(dll!==undefined)return dll;
  if(!p.purchase||p.purchase==='direct')return 0;
  if(v.connectionPending)return null;
  if(p.purchase==='rental')return p.rentalMonthly==null||p.rentalMonthly===''?null:read(p,'rentalMonthly');
@@ -114,6 +116,7 @@ export function installmentAmount(p,v){
 }
 export function financeAnalysis(p,v){
  const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), rows=[];
+ const dll=dllRate(p,v);if(dll!==undefined){if(dll===null)return [['Rata DLL','Non applicabile a questa configurazione; preventivo dedicato necessario']];const n=p.dllPeriod==='quarterly'?28:84;return [['Listino DLL',String(p.dllVersion)],['Rata contrattuale ('+n+' rate)',eur(read(p,'dllAmount'))+(n===28?'/trimestre':'/mese')],['Spese istruttoria e bolli',eur(read(p,'dllFee'))],['Totale rate e istruttoria (IVA esclusa)',eur(n*read(p,'dllAmount')+read(p,'dllFee'))],['Anticipo, riscatto e fiscalità','Da verificare su preventivo e con consulente']];}
  const fiscal=k=>p[k]===''||p[k]==null?null:read(p,k);
  const td=fiscal('taxDirect'),tf=fiscal('taxFinance'),tl=fiscal('taxLease');
  if(!p.purchase||p.purchase==='direct'){rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)]);if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);if(p.purchase==='direct')return rows;}
