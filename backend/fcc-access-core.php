@@ -9,10 +9,14 @@ function fccPasswordHash(string $root):?string{
  if(!fccPrivateOk($p,0600)||!is_file($p)||filesize($p)>512)throw new RuntimeException('private hash');
  $hash=trim((string)file_get_contents($p));if(password_get_info($hash)['algoName']!=='argon2id')throw new RuntimeException('invalid hash');return $hash;
 }
+function fccValidatePassword(mixed $pw,mixed $confirm):void{
+ if(!is_string($pw)||!is_string($confirm)||strlen($pw)<12||strlen($pw)>256)throw new InvalidArgumentException('length');
+ if(!hash_equals($pw,$confirm))throw new InvalidArgumentException('mismatch');
+}
 function fccSavePassword(string $root,mixed $pw,mixed $confirm):void{
- if(!is_string($pw)||!is_string($confirm)||strlen($pw)<12||strlen($pw)>256||!hash_equals($pw,$confirm))throw new InvalidArgumentException('password');
+ fccValidatePassword($pw,$confirm);
  fccPasswordHash($root);$hash=password_hash($pw,PASSWORD_ARGON2ID);$tmp=$root.'/.fcc-access-'.bin2hex(random_bytes(16));$fp=fopen($tmp,'xb');if(!$fp)throw new RuntimeException('write');
- try{chmod($tmp,0600);if(fwrite($fp,$hash)!==strlen($hash)||!fflush($fp))throw new RuntimeException('write');fclose($fp);$fp=null;if(!rename($tmp,$root.'/fcc-access.hash'))throw new RuntimeException('rename');}finally{if(is_resource($fp))fclose($fp);if(is_file($tmp))unlink($tmp);}
+ try{chmod($tmp,0600);if(fwrite($fp,$hash)!==strlen($hash)||!fflush($fp))throw new RuntimeException('write');fclose($fp);$fp=null;if(!rename($tmp,$root.'/fcc-access.hash'))throw new RuntimeException('rename');clearstatcache(true,$root.'/fcc-access.hash');$stored=fccPasswordHash($root);if($stored===null||!hash_equals($hash,$stored)||!password_verify($pw,$stored))throw new RuntimeException('readback');}finally{if(is_resource($fp))fclose($fp);if(is_file($tmp))unlink($tmp);}
 }
 function fccRate(string $root):bool{
  $p=$root.'/fcc-access-rate';if(is_link($p))throw new RuntimeException('rate');$fp=fopen($p,'c+');if(!$fp||!flock($fp,LOCK_EX))throw new RuntimeException('rate');

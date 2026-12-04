@@ -130,11 +130,12 @@ try{
   }
   if($act==='fcc_password_save'){
    if($view!=='dashboard'||!$admin||!roleAllows(legacyBackendRole($admin),'security.manage')){http_response_code(403);exit;}
+   try{fccValidatePassword($_POST['fcc_password']??null,$_POST['fcc_confirm']??null);}catch(InvalidArgumentException $ex){auditEvent($pdo,$act,'failure');$_SESSION['fcc_notice']=['ok'=>false,'message'=>$ex->getMessage()==='mismatch'?'ERRORE: le due password FCC non coincidono. Nessuna modifica effettuata.':'ERRORE: inserire una password da 12 a 256 caratteri. Nessuna modifica effettuata.'];header('Location: ./?section=fcc',true,303);exit;}
    limitAttempt($dir);$pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
    $ok=false;$notice='Autenticazione amministratore non riuscita.';
    if($step!==null){$q=$pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ? AND BINARY email=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher'],$admin['email']]);if($q->rowCount()===1){try{fccSavePassword($dir,$_POST['fcc_password']??null,$_POST['fcc_confirm']??null);$ok=true;$notice='Password FCC salvata. Le sessioni FCC precedenti sono revocate.';}catch(InvalidArgumentException $ex){$notice='Inserire una password da 12 a 256 caratteri e confermarla.';}catch(Throwable $ex){$notice='Salvataggio non riuscito: verificare archivio privato.';}}}
-   auditEvent($pdo,$act,$ok?'success':'failure');$_SESSION['fcc_notice']=$notice;header('Location: ./?section=fcc',true,303);exit;
+   auditEvent($pdo,$act,$ok?'success':'failure');$_SESSION['fcc_notice']=['ok'=>$ok,'message'=>$notice];header('Location: ./?section=fcc',true,303);exit;
   }
   if(in_array($act,TPS_SECURITY_ACTIONS,true)){
    if($view!=='dashboard'||!$admin||!roleAllows(legacyBackendRole($admin),'security.manage')){http_response_code(403);exit;}

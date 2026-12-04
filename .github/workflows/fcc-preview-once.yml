@@ -158,7 +158,7 @@ jobs:
             assert.deepEqual(errors,[]);
           } finally {await browser.close();}
           NODE
-      - name: Correct staging FCC entrypoint and session gate
+      - name: Deploy FCC password feedback and explicit PHP login
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
@@ -171,23 +171,15 @@ jobs:
           base="ftp://$FTP_SERVER:21/"
           backup=$(mktemp -d)
           chmod 700 "$backup"
-          trap 'rm -rf "$backup"' EXIT
-          for path in / /backend/ /fcc/; do
-            code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")
-            test "$code" = 401
-          done
-          for f in backend/fcc-access-core.php fcc/index.php fcc/index.html fcc/.htaccess fcc/antispam-v1.php fcc/send-proposal-v1.php; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
-          grep -q 'FCC 0.3.30' "$backup/fcc/index.html"
+          changed=0
+          files="backend/fcc-access-core.php backend/dashboard-view.php backend/index.php fcc/index.php"
+          rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then for f in $files; do "${ftp[@]}" --upload-file "$backup/$f" "$base$f" || true; done; fi; rm -rf "$backup"; }
+          trap rollback EXIT
+          for path in /backend/ /fcc/ /fcc/index.php; do code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); test "$code" = 401; done
+          for f in $files; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
           upload(){ "${ftp[@]}" --upload-file "$1" "$base$2"; "${ftp[@]}" --output "$backup/verify" "$base$2"; cmp "$1" "$backup/verify"; }
-          # PHP guard is part of the template itself, independent of Apache denial.
-          printf '%s\n' '<?php if (!defined("FCC_APP_RENDER")) { http_response_code(403); exit; } ?>' > /tmp/fcc-app.inc.php
-          cat fcc-release/index.html >> /tmp/fcc-app.inc.php
-          upload /tmp/fcc-app.inc.php fcc/fcc-app.inc.php
-          upload fcc-runtime/entry.html fcc/index.html
-          upload fcc-runtime/.htaccess fcc/.htaccess
-          upload backend/fcc-access-core.php backend/fcc-access-core.php
+          changed=1
+          for f in fcc-access-core.php dashboard-view.php index.php; do upload "backend/$f" "backend/$f"; done
           upload fcc-runtime/index.php fcc/index.php
-          upload fcc-runtime/antispam-v1.php fcc/antispam-v1.php
-          upload fcc-runtime/send-proposal-v1.php fcc/send-proposal-v1.php
-          for path in /backend/ /fcc/ /fcc/index.php /fcc/index.html /fcc/fcc-app.inc.php /fcc/send-proposal-v1.php; do code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); case "$code" in 401|403) ;; *) exit 1;; esac; done
-          echo 'FCC entrypoint corrected; authenticated manual check still required.'
+          for path in /backend/ /fcc/index.php /fcc/fcc-app.inc.php; do code=$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); case "$code" in 401|403) ;; *) exit 1;; esac; done
+          echo 'FCC password feedback and login deployed; real authenticated verification required.'
