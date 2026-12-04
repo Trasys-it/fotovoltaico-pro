@@ -1,0 +1,14 @@
+# TPS master sync — Fotovoltaico Pro
+
+Master: edomea/upakk @ 5e3ad6731c3218246dc34326f43db254ff9aa247
+Base FCC: 641ace8a28643d3bae7e8d01dc854417fd94baa8
+Import runtime/editor: f6de28365d9764ef95fc95c535a2dbfcdd8c46fc
+
+## Stato
+- 17 sorgenti master importati, non collegati al backend.
+- Token locali TPS applicati alle tre pagine esistenti (home, configuratore, FCC); nessuna modifica alle formule FCC. Non equivale all'installazione del pacchetto tema.
+- TPS Security manifest 1.0.1 già presente; compatibilità non verificata.
+- Vecchi prototipi editoriali su branch separati, non inclusi nel branch FCC.
+- Blocco: autenticazione e tabelle fvp_ vs twc_; serve migrazione verificata, backup e controllo delle dipendenze specifiche uPakk.
+- Prossimo: inventario tabelle e migrazione staging, configurazione istanza, integrazione runtime/editor, schemi contenuti e build Decap, tema master 0.5.1.
+- Test/build/deploy non eseguiti. Nessuna modifica al master.
