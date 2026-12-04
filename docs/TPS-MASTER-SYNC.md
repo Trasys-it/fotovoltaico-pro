@@ -17,3 +17,8 @@ Import runtime/editor: f6de28365d9764ef95fc95c535a2dbfcdd8c46fc
 - Added unmodified master site-config.php and local site.php (staging only; owner/version provisional, production disabled). Not wired into live entrypoints yet.
 - Added read-only tpsFvpMigrationPlan(PDO): inventories known legacy tables, flags collisions and unclassified names; no rename or writes. Candidate list requires schema/FK/backup validation against real staging before migration.
 - Existing app.key and private directory must be preserved. No migration executed. No PHP lint/build/deploy yet.
+
+## Editor build prerequisites
+- Imported master Decap 3.19.0 build script, content CLI, cron and blog/pages schema snapshots. Local types: Italian only, Post and Pagine, core_pages disabled in both environments.
+- Schema snapshots require validation against FVP theme build; translation schema and media configuration remain to be integrated. CLI and cron copied but not registered or executed; no production environment enabled.
+- No database or server changes. Next: connect core auth and runtime after migration, install theme package and regenerate FVP schemas, validate editorial roles and deploy workflow.
