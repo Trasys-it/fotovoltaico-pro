@@ -1,4 +1,4 @@
-name: FCC 0.3.29 commercial comparison
+name: FCC 0.3.30 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -20,6 +20,10 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: PHP plugin and adapter checks
         run: |
+          php -l backend/fcc-access-core.php
+          php -l fcc-runtime/index.php
+          php -l fcc-runtime/comuni-protected-v1.php
+          php tests/fcc-access.php
           php -l backend/index.php
           php -l backend/dashboard-view.php
           php -l backend/rbac-core.php
@@ -42,7 +46,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.29'));
+          assert(html.includes('FCC 0.3.30'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -71,6 +75,7 @@ jobs:
             const page=await browser.newPage();
             const errors=[];page.on('pageerror',e=>errors.push(e.message));
             await page.route('**/solar-fsg-v1.php?*',route=>route.fulfill({json:{annual:1200,tilt:35,az:180,monthly:Array(12).fill(100),date:'fixture',cached:false}}));
+            await page.route('**/comuni-protected-v1.php',route=>route.fulfill({path:'fcc-release/comuni-fsg-v1.json',contentType:'application/json'}));
             await page.goto('http://127.0.0.1:8765/');
             await page.locator('#town-search').waitFor({state:'visible'});
             await page.waitForFunction(()=>!document.querySelector('#town-search').disabled);
@@ -153,7 +158,7 @@ jobs:
             assert.deepEqual(errors,[]);
           } finally {await browser.close();}
           NODE
-      - name: Update only FCC with preserved rollback
+      - name: Install protected FCC and administrative access on staging
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
@@ -162,26 +167,28 @@ jobs:
           set -euo pipefail
           test "$FTP_SERVER" = ns800.seeoux.com
           test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
-          for path in / /backend/ /fcc/; do
-            test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
-          done
-          base="ftp://$FTP_SERVER:21/fcc/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
-          "${ftp[@]}" --output /tmp/fcc-old.html "${base}index.html"
-          grep -q 'FCC 0.3.28' /tmp/fcc-old.html
+          base="ftp://$FTP_SERVER:21/"
+          backup=$(mktemp -d)
+          chmod 700 "$backup"
+          existing="backend/index.php backend/dashboard-view.php backend/rbac-core.php fcc/index.html fcc/solar-fsg-v1.php fcc/send-proposal-v1.php fcc/antispam-v1.php"
           changed=0
-          rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then "${ftp[@]}" --upload-file /tmp/fcc-old.html "${base}index.html" || true; fi; }
+          rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then for f in $existing; do "${ftp[@]}" --upload-file "$backup/$f" "$base$f" || true; done; fi; rm -rf "$backup"; }
           trap rollback EXIT
+          for path in / /backend/ /fcc/; do test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
+          for f in $existing; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
+          grep -q 'FCC 0.3.29' "$backup/fcc/index.html"
+          # Do not replace an unknown local Apache configuration.
+          if "${ftp[@]}" --output "$backup/old-htaccess" "${base}fcc/.htaccess"; then echo 'Existing FCC .htaccess detected; manual review required.'; exit 1; fi
+          upload(){ "${ftp[@]}" --upload-file "$1" "$base$2"; "${ftp[@]}" --output "$backup/verify" "$base$2"; cmp "$1" "$backup/verify"; }
           changed=1
-          "${ftp[@]}" --upload-file fcc-release/antispam-v1.php "${base}antispam-v1.php"
-          "${ftp[@]}" --upload-file fcc-release/send-proposal-v1.php "${base}send-proposal-v1.php"
-          "${ftp[@]}" --output /tmp/fcc-mail-verify "${base}send-proposal-v1.php"
-          cmp fcc-release/send-proposal-v1.php /tmp/fcc-mail-verify
-          test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' https://staging.fotovoltaicopro.it/fcc/send-proposal-v1.php)" = 401
-          "${ftp[@]}" --upload-file fcc-release/index.html "${base}index.html"
-          "${ftp[@]}" --output /tmp/fcc-verify "${base}index.html"
-          cmp fcc-release/index.html /tmp/fcc-verify
-          for path in /fcc/ /fcc/solar-fsg-v1.php /fcc/comuni-fsg-v1.json; do
-            test "$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
-          done
-          echo 'FCC 0.3.29 byte-verified; real authenticated PVGIS test still required.'
+          upload backend/fcc-access-core.php backend/fcc-access-core.php
+          for f in rbac-core.php dashboard-view.php index.php; do upload "backend/$f" "backend/$f"; done
+          upload fcc-runtime/index.php fcc/index.php
+          upload fcc-runtime/comuni-protected-v1.php fcc/comuni-protected-v1.php
+          for f in solar-fsg-v1.php send-proposal-v1.php antispam-v1.php; do upload "fcc-runtime/$f" "fcc/$f"; done
+          upload fcc-release/index.html fcc/index.html
+          # Install deny rules last; rollback leaves access closed rather than exposing content.
+          upload fcc-runtime/.htaccess fcc/.htaccess
+          for path in /backend/ /fcc/ /fcc/index.php /fcc/index.html /fcc/comuni-protected-v1.php /fcc/send-proposal-v1.php; do code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path"); case "$code" in 401|403) ;; *) exit 1;; esac; done
+          echo 'FCC 0.3.30 deployed and byte verified; authenticated access and Apache denial must be manually tested before uploading confidential price lists.'

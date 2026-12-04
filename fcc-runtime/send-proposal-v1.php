@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/../backend/fcc-access-core.php';fccRequireSession();
 // FCC staging only. Existing staging HTTP authentication must protect this endpoint.
 ini_set('display_errors','0');
 header('Content-Type: application/json; charset=utf-8');
@@ -15,7 +16,7 @@ $raw=file_get_contents('php://input',false,null,0,64001);if(!is_string($raw)||st
 $data=json_decode($raw,true);
 function emailAddress(mixed $v):string{if(!is_string($v)||strlen($v)>254||!filter_var($v,FILTER_VALIDATE_EMAIL)||preg_match('/[\x00-\x20\x7f]/',$v))throw new InvalidArgumentException('email');return $v;}
 function fccPdf(array $lines):string{
- if(count($lines)<10||count($lines)>500||($lines[0]??'')!=='FOTOVOLTAICO PRO - FCC 0.3.29')throw new InvalidArgumentException('report');
+ if(count($lines)<10||count($lines)>500||($lines[0]??'')!=='FOTOVOLTAICO PRO - FCC 0.3.30')throw new InvalidArgumentException('report');
  $all=[];foreach($lines as $line){if(!is_string($line)||strlen($line)>1000||preg_match('/[\x00-\x1f\x7f]/',$line))throw new InvalidArgumentException('line');
  $line=strtr($line,['€'=>'EUR','–'=>'-','—'=>'-','’'=>"'",'±'=>'+/-','²'=>'2','·'=>' / ']);
  $line=preg_replace('/[^\x20-\x7e]/u','?',$line);if(!is_string($line))throw new InvalidArgumentException('encoding');
