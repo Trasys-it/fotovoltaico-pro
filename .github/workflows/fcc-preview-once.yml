@@ -1,4 +1,4 @@
-name: FCC 0.3.31 commercial comparison
+name: FCC 0.3.32 commercial comparison
 on:
   push:
     branches: [feature/fcc-commercial-v01]
@@ -48,7 +48,7 @@ jobs:
           });
           assert(!/(?:src|href)="\/_astro\//.test(html),'Unresolved shared asset');
           assert(html.includes('noindex,nofollow'));
-          assert(html.includes('FCC 0.3.31'));
+          assert(html.includes('FCC 0.3.32'));
           fs.mkdirSync('fcc-release',{recursive:true});
           fs.writeFileSync('fcc-release/index.html',html);
           NODE
@@ -78,6 +78,7 @@ jobs:
             const errors=[];page.on('pageerror',e=>errors.push(e.message));
             await page.route('**/solar-fsg-v1.php?*',route=>route.fulfill({json:{annual:1200,tilt:35,az:180,monthly:Array(12).fill(100),date:'fixture',cached:false}}));
             await page.route('**/comuni-protected-v1.php',route=>route.fulfill({path:'fcc-release/comuni-fsg-v1.json',contentType:'application/json'}));
+            await page.route('**/catalog-v1.php?*',route=>{const u=new URL(route.request().url());if(u.searchParams.get('action')==='products')return route.fulfill({json:{products:[{kwp:'10.00',assistance:0,version:'fixture',list_id:1},{kwp:'100.00',assistance:1,version:'fixture',list_id:1}]}});const kw=Number(u.searchParams.get('kwp')),quarter=u.searchParams.get('period')==='quarterly';return route.fulfill({json:{quote:{kwp:kw,assistance:kw===100?1:0,version:'fixture',list_id:1,price:kw===100?96000:10000,amount:quarter?2700:850,payments:quarter?28:84,fee:300,fiscal_reference:500}}});});
             await page.goto('http://127.0.0.1:8765/');
             await page.locator('#town-search').waitFor({state:'visible'});
             await page.waitForFunction(()=>!document.querySelector('#town-search').disabled);
@@ -134,6 +135,15 @@ jobs:
             assert.equal(await page.locator('#purchase').inputValue(),'direct');
             assert.equal(await page.locator('input[name=rate]').isDisabled(),true);
             await page.locator('#purchase').selectOption('lease');
+            await page.locator('#dll-mode').selectOption('dll');
+            await page.locator('#dll-product').waitFor({state:'visible'});
+            await page.waitForFunction(()=>document.querySelector('#dll-product').value==='100'&&!document.querySelector('#dll-apply').disabled);
+            assert.match(await page.locator('#dll-product option').nth(1).innerText(),/Senza assistenza/);
+            assert.match(await page.locator('#dll-status').innerText(),/850,00.*assistenza inclusa/);
+            await page.locator('#dll-product').selectOption('10');await page.waitForFunction(()=>document.querySelector('#dll-status').textContent.includes('Solo riferimento'));assert(await page.locator('#dll-apply').isDisabled());
+            await page.locator('#dll-product').selectOption('100');await page.locator('#dll-period').selectOption('quarterly');await page.waitForFunction(()=>document.querySelector('#dll-status').textContent.includes('Equivalente mensile')&&!document.querySelector('#dll-apply').disabled);
+            await page.locator('#dll-apply').click();await next();await page.locator('#calculate').click();await page.locator('#results').waitFor({state:'visible'});assert.match(await page.locator('#cards').textContent(),/900,00.*mese equivalente/);assert.match(await page.locator('#cards').textContent(),/Non applicabile a questa configurazione/);
+            await page.locator('#prev').click();await page.locator('#dll-mode').selectOption('manual');
             await fill({months:120,leaseRate:5,residual:1});
             await page.locator('#purchase').selectOption('finance');
             assert.equal(await page.locator('input[name=leaseRate]').isDisabled(),true);
@@ -173,19 +183,17 @@ jobs:
           backup=$(mktemp -d)
           chmod 700 "$backup"
           changed=0
-          files="backend/index.php backend/dashboard-view.php backend/rbac-core.php fcc/fcc-app.inc.php fcc/send-proposal-v1.php"
+          files="fcc/catalog-v1.php fcc/fcc-app.inc.php fcc/send-proposal-v1.php"
           rollback(){ rc=$?; if [ "$rc" -ne 0 ] && [ "$changed" = 1 ]; then for f in $files; do "${ftp[@]}" --upload-file "$backup/$f" "$base$f" || true; done; fi; rm -rf "$backup"; }
           trap rollback EXIT
           for path in /backend/ /fcc/index.php; do test "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
           for f in $files; do mkdir -p "$backup/$(dirname "$f")"; "${ftp[@]}" --output "$backup/$f" "$base$f"; test -s "$backup/$f"; done
-          grep -q 'FCC 0.3.30' "$backup/fcc/fcc-app.inc.php"
+          grep -q 'FCC 0.3.31' "$backup/fcc/fcc-app.inc.php"
           upload(){ "${ftp[@]}" --upload-file "$1" "$base$2"; "${ftp[@]}" --output "$backup/verify" "$base$2"; cmp "$1" "$backup/verify"; }
           printf '%s\n' '<?php if (!defined("FCC_APP_RENDER")) { http_response_code(403); exit; } ?>' > /tmp/fcc-app.inc.php
           cat fcc-release/index.html >> /tmp/fcc-app.inc.php
           php -l /tmp/fcc-app.inc.php
           changed=1
-          upload backend/fcc-catalog.php backend/fcc-catalog.php
-          for f in rbac-core.php dashboard-view.php index.php; do upload "backend/$f" "backend/$f"; done
           upload fcc-runtime/catalog-v1.php fcc/catalog-v1.php
           upload fcc-runtime/send-proposal-v1.php fcc/send-proposal-v1.php
           upload /tmp/fcc-app.inc.php fcc/fcc-app.inc.php

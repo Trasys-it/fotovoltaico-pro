@@ -116,7 +116,7 @@ export function installmentAmount(p,v){
 }
 export function financeAnalysis(p,v){
  const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), rows=[];
- const dll=dllRate(p,v);if(dll!==undefined){if(dll===null)return [['Rata DLL','Non applicabile a questa configurazione; preventivo dedicato necessario']];const n=p.dllPeriod==='quarterly'?28:84;return [['Listino DLL',String(p.dllVersion)],['Rata contrattuale ('+n+' rate)',eur(read(p,'dllAmount'))+(n===28?'/trimestre':'/mese')],['Spese istruttoria e bolli',eur(read(p,'dllFee'))],['Totale rate e istruttoria (IVA esclusa)',eur(n*read(p,'dllAmount')+read(p,'dllFee'))],['Anticipo, riscatto e fiscalità','Da verificare su preventivo e con consulente']];}
+ const dll=dllRate(p,v);if(dll!==undefined){if(dll===null)return [['Rata DLL','Non applicabile a questa configurazione; preventivo dedicato necessario']];const n=p.dllPeriod==='quarterly'?28:84;return [['Listino DLL',String(p.dllVersion)],['Configurazione DLL','AZ.'+p.dllKwp],['Assistenza da listino',p.dllAssistance==='1'?'Inclusa':'Non inclusa'],['Recupero fiscale indicato nel listino (da validare)',eur(read(p,'dllFiscalReference'))],['Rata contrattuale ('+n+' rate)',eur(read(p,'dllAmount'))+(n===28?'/trimestre':'/mese')],['Spese istruttoria e bolli',eur(read(p,'dllFee'))],['Totale rate e istruttoria (IVA esclusa)',eur(n*read(p,'dllAmount')+read(p,'dllFee'))],['Anticipo, riscatto e fiscalità','Da verificare su preventivo e con consulente']];}
  const fiscal=k=>p[k]===''||p[k]==null?null:read(p,k);
  const td=fiscal('taxDirect'),tf=fiscal('taxFinance'),tl=fiscal('taxLease');
  if(!p.purchase||p.purchase==='direct'){rows.push(['Beneficio fiscale annuo acquisto',td===null?'Da verificare':eur(td)]);if(td!==null)rows.push(['Saldo annuo acquisto con beneficio fiscale ipotizzato',eur(v.benefit+td)]);if(p.purchase==='direct')return rows;}
@@ -140,5 +140,5 @@ export function monthlyInstallment(p,v){
  if(v.connectionPending)return 'Da definire dopo preventivo connessione';
  const amount=installmentAmount(p,v);
  if(amount===null)return 'Da definire';
- return amount.toLocaleString('it-IT',{style:'currency',currency:'EUR'})+'/mese (indicativa)';
+ return amount.toLocaleString('it-IT',{style:'currency',currency:'EUR'})+(p.dllAmount?(p.dllPeriod==='quarterly'?'/mese equivalente (listino DLL, rata trimestrale)':'/mese (listino DLL)'):'/mese (indicativa)');
 }
