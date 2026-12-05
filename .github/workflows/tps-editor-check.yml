@@ -9,6 +9,7 @@ on:
       - 'backend/operational-*.php'
       - 'scripts/content-export-md.mjs'
       - 'scripts/editor-pages.mjs'
+      - 'scripts/package-fvp-staging.mjs'
       - 'src/content/**'
   workflow_dispatch:
 permissions:
@@ -53,3 +54,26 @@ jobs:
           node --input-type=module -e "import fs from 'node:fs';import assert from 'node:assert/strict';const x=JSON.parse(fs.readFileSync('/tmp/content-seed.json')); for(const e of x.collections.blog)assert(fs.existsSync('dist/blog/'+e.id+'/index.html'));"
           sh scripts/build-editor.sh "$RUNNER_TEMP/decap"
           test -s "$RUNNER_TEMP/decap/decap-cms.js"
+
+      - name: Assemble staging overlay without deployment
+        env:
+          PUBLIC_DEPLOY_ENV: staging
+          PUBLIC_TPS_GEO_PILOT: "true"
+        run: |
+          node scripts/tps-geo-build.mjs
+          node tests/tps-geo.mjs
+          node scripts/fcc-package-template.mjs
+          mkdir -p fcc-release
+          curl -fLsS --max-time 60 https://raw.githubusercontent.com/RP92/comuni-italiani/e0df3f548dc8ef94e0d30fba69bb5344858ab26f/data/comuni.json -o /tmp/fcc-towns.json
+          node scripts/fcc-import-towns.mjs /tmp/fcc-towns.json
+          curl -fLsS --max-time 30 https://raw.githubusercontent.com/RP92/comuni-italiani/e0df3f548dc8ef94e0d30fba69bb5344858ab26f/LICENSE-DATA -o fcc-release/comuni-license-v1.txt
+          mkdir -p backend/editor/vendor
+          cp -a "$RUNNER_TEMP/decap/." backend/editor/vendor/
+          node scripts/package-fvp-staging.mjs
+          find fvp-staging-package/public -name '*.php' -print0 | xargs -0 -n1 php -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fvp-staging-overlay
+          path: fvp-staging-package/
+          include-hidden-files: true
+          retention-days: 3
