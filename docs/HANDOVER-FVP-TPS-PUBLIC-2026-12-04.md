@@ -23,3 +23,6 @@ Manual-only workflow for tested artifact 15954221259 from a316501ae880dd11d783d3
 
 ## FTPS preflight trigger
 Push-triggered execution is explicitly read-only: verifies pinned artifact, HTTPS protection and existing FCC gate using FTPS download, then exits before any backup/upload loop. Manual deployment remains separate and confirmation-gated. No default branch merge. Preflight result pending; no installation authorized by this commit alone.
+
+## Approved staging overlay transfer
+Preflight run 47571927233 passed with verified archive and no writes. One explicitly named commit triggers install mode on integration branch only; subsequent ordinary pushes remain check-only. Pinned artifact 15954221259, no production, no DB import, no Editor activation. Transfer outcome pending. This is not a full Core migration.

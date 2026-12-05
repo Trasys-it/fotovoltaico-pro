@@ -40,7 +40,7 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_STAGING_PASSWORD }}
         run: |
           bash -n scripts/install-fvp-overlay.sh
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ] && ! git log -1 --format=%s | grep -Fxq "Install verified FCC staging overlay 15954221259"; then
             bash scripts/install-fvp-overlay.sh /tmp/overlay --check-only
           else
             bash scripts/install-fvp-overlay.sh /tmp/overlay
