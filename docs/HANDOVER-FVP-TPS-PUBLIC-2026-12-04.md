@@ -5,3 +5,6 @@ Branch feature/fvp-tps-public-20261204. Latest verified master 2e911983b1690b819
 
 ## FCC environment adapter — 2026-12-05
 Base 9550a3352c6730b222e800c06d5410f22f698692; observed master 83dbf75aae1897b4e1dcf2943f58166b0f273650. Local site.php plus FCC access/catalog and login origin use official site-config resolver. Production deliberately disabled, proposed DB suffix _fv_prod; no credentials or real provisioning. Existing staging-only endpoints SMTP/solar/antispam and backend index still require migration. Do not deploy individual files over FTPS: package all dependencies and test staging first. No calculations changed. No functional tests or deployment yet.
+
+## FCC endpoint alignment — 2026-12-05
+Base 68e239a457dcc69ac7343202d9e536d0a21d5509; master observed 83dbf75aae1897b4e1dcf2943f58166b0f273650. Solar, antispam and proposal endpoints now resolve private directory and host via FCC/TPS environment adapter; session remains mandatory and POST origin check retained. No change to calculation/PDF/SMTP payload logic. Added isolated CI workflow (no deployment or secrets) for PHP lint, FCC regression and environment tests, and exact comparison of calculation module against FCC 0.3.33. Tests not yet observed. Production disabled; legacy backend and FTPS release packaging still require integration. No real email sent or server files modified.

@@ -6,7 +6,7 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('X-Robots-Tag: noindex, nofollow');
 function fail(int $status): never { http_response_code($status); echo '{"error":"Dati solari non disponibili"}'; exit; }
-if(($_SERVER['HTTP_HOST']??'')!=='staging.fotovoltaicopro.it'||empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'||($_SERVER['REQUEST_METHOD']??'')!=='GET')fail(403);
+if(($_SERVER['REQUEST_METHOD']??'')!=='GET')fail(403);
 $code=$_GET['code']??null;if(!is_string($code)||!preg_match('/^[0-9]{6}$/D',$code))fail(400);
 $rows=json_decode((string)file_get_contents(__DIR__.'/comuni-fsg-v1.json'),true);$town=null;
 foreach($rows??[] as $r)if($r['code']===$code){$town=$r;break;}
@@ -19,7 +19,7 @@ if(isset($_GET['tilt'])||isset($_GET['az'])){
  $tilt=(int)round((float)$tilt);$az=(int)round((float)$az)%360;
  $params['angle']=$tilt;$params['aspect']=$az-180;$suffix=$tilt.'-'.$az;
 }else $params['optimalangles']=1;
-$root='/home/tksitaly/fotovoltaicopro-private/staging';
+$root=fccPrivateRoot();
 if(is_link($root)||realpath($root)!==$root||(fileperms($root)&0777)!==0700)fail(503);
 $dir=$root.'/fcc-solar-v1';
 if(!is_dir($dir)&&!@mkdir($dir,0700)&&!is_dir($dir))fail(503);

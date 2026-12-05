@@ -1,14 +1,14 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/../backend/fcc-access-core.php';fccRequireSession();
-// FCC staging only. Existing staging HTTP authentication must protect this endpoint.
+// FCC authenticated endpoint; environment validated by fccRequireSession().
 ini_set('display_errors','0');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
 header('X-Content-Type-Options: nosniff');
 header('X-Robots-Tag: noindex, nofollow');
 function respond(int $code,string $message):never{http_response_code($code);echo json_encode(['message'=>$message],JSON_UNESCAPED_UNICODE);exit;}
-if(($_SERVER['HTTP_HOST']??'')!=='staging.fotovoltaicopro.it'||empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'||($_SERVER['REQUEST_METHOD']??'')!=='POST'||($_SERVER['HTTP_ORIGIN']??'')!=='https://staging.fotovoltaicopro.it'||($_SERVER['HTTP_X_FCC_REQUEST']??'')!=='send-proposal')respond(403,'Richiesta non consentita.');
+if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||($_SERVER['HTTP_ORIGIN']??'')!==fccOrigin()||($_SERVER['HTTP_X_FCC_REQUEST']??'')!=='send-proposal')respond(403,'Richiesta non consentita.');
 // Explicit server authentication, not an application/backend login.
 // FCC session is mandatory; outer staging authentication remains managed by hosting.
 if(!preg_match('~^application/json(?:;.*)?$~i',$_SERVER['CONTENT_TYPE']??'')||(int)($_SERVER['CONTENT_LENGTH']??0)>64000)respond(413,'Richiesta non valida.');
@@ -43,11 +43,11 @@ try{
  $to=emailAddress($data['to']??null);$cc=emailAddress($data['cc']??null);$pdf=fccPdf($data['lines']);
 }catch(InvalidArgumentException $e){respond(400,'Verificare email cliente, email agente e proposta.');}
 try{
- $root='/home/tksitaly/fotovoltaicopro-private/staging';if(!validPrivate($root,0700))throw new RuntimeException('private');
+ $root=fccPrivateRoot();if(!validPrivate($root,0700))throw new RuntimeException('private');
  require __DIR__.'/../backend/smtp-core.php';
  $cfg=smtpLoad($root);if(!$cfg)throw new RuntimeException('smtp missing');
  require_once __DIR__.'/../backend/plugins/tps-security/src/TpsSecurity.php';
- $sec=TpsSecurity::forInstall($root,['staging.fotovoltaicopro.it']);
+ $sec=TpsSecurity::forInstall($root,[webCoreHost(fccEnvironment())]);
  if(!$sec->enabled('smtp'))respond(503,'Attivare TPS Security SMTP nel backend.');
  $token=$data['token']??null;if(!is_string($token))respond(422,'Controllo anti-spam necessario.');
  reserveSend($root,$to);
