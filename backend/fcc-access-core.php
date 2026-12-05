@@ -1,7 +1,15 @@
 <?php
 declare(strict_types=1);
 // FVP local FCC access adapter; no changes to master TPS Security.
-function fccPrivateRoot():string{return '/home/tksitaly/fotovoltaicopro-private/staging';}
+require_once __DIR__.'/site-config.php';
+function fccEnvironment():string{
+ $env=webCoreEnvironmentFor($_SERVER);
+ if($env===null)throw new RuntimeException('environment');
+ if(defined('WEB_CORE_ENVIRONMENT')&&WEB_CORE_ENVIRONMENT!==$env)throw new RuntimeException('environment mismatch');
+ return $env;
+}
+function fccPrivateRoot():string{return webCorePrivateDir(fccEnvironment());}
+function fccOrigin():string{return 'https://'.webCoreHost(fccEnvironment());}
 function fccPrivateOk(string $path,int $mode):bool{return !is_link($path)&&realpath($path)===$path&&(fileperms($path)&0777)===$mode;}
 function fccPasswordHash(string $root):?string{
  if(!fccPrivateOk($root,0700))throw new RuntimeException('private root');
@@ -33,7 +41,7 @@ function fccSessionValid(?string $hash,array $session,int $now):bool{
 }
 function fccRequireEnvironment():void{
  header('Cache-Control: no-store, private');header('X-Robots-Tag: noindex, nofollow');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');header('X-Frame-Options: DENY');
- if(($_SERVER['HTTP_HOST']??'')!=='staging.fotovoltaicopro.it'||empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'){http_response_code(403);exit;}
+ try{fccEnvironment();}catch(Throwable $e){http_response_code(403);exit;}
 }
 function fccRequireSession():void{
  fccRequireEnvironment();

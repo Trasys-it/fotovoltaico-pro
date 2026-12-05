@@ -9,7 +9,7 @@ try{
  fccSessionStart();$root=fccPrivateRoot();$hash=fccPasswordHash($root);$ready=$hash!==null;
  $_SESSION['csrf']??=bin2hex(random_bytes(32));
  if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
-  if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($_SERVER['HTTP_ORIGIN']??'',['','null','https://staging.fotovoltaicopro.it'],true)){http_response_code(403);exit('Sessione o richiesta non valida. Riaprire /fcc/index.php e riprovare.');}
+  if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($_SERVER['HTTP_ORIGIN']??'',['','null',fccOrigin()],true)){http_response_code(403);exit('Sessione o richiesta non valida. Riaprire /fcc/index.php e riprovare.');}
   if(($_POST['action']??'')==='logout'){$_SESSION=[];session_regenerate_id(true);header('Location: /fcc/index.php',true,303);exit;}
   $pw=$_POST['password']??null;
   if(!$ready)$notice='Accesso non ancora configurato. Contattare l’amministratore.';

@@ -3,8 +3,9 @@ declare(strict_types=1);
 function fccCatalogDb():PDO{
  $dir=fccPrivateRoot();if(!fccPrivateOk($dir,0700)||!fccPrivateOk($dir.'/config.php',0600))throw new RuntimeException('config');
  ob_start();try{$cfg=require $dir.'/config.php';}finally{ob_end_clean();}
- $db=$cfg['database']??[];if(($cfg['environment']??'')!=='staging'||($db['name']??'')!=='tksitaly_fv_stage'||($db['user']??'')!=='tksitaly_fv_stage'||($db['host']??'')!=='localhost')throw new RuntimeException('environment');
- return new PDO('mysql:host=localhost;dbname=tksitaly_fv_stage;charset=utf8mb4',$db['user'],$db['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+ $env=fccEnvironment();$db=webCoreDatabaseConfig($cfg,$env);
+ if($db['user']!==$db['name'])throw new RuntimeException('database user mismatch');
+ return webCorePdo($db);
 }
 function fccCatalogSchema(PDO $pdo):void{
  $pdo->exec("CREATE TABLE IF NOT EXISTS fcc_price_lists (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, supplier VARCHAR(80) NOT NULL, version VARCHAR(40) NOT NULL, digest CHAR(64) NOT NULL UNIQUE, imported_at DATETIME NOT NULL, INDEX(supplier,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
