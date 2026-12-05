@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=${1:?overlay directory}
+mode=${2:---install}
+case "$mode" in --check-only|--install) ;; *) exit 2;; esac
 test "$FTP_SERVER" = ns800.seeoux.com
 test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
 ftp=(curl --fail --silent --show-error --ssl-reqd --ftp-create-dirs --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
@@ -37,6 +39,10 @@ check() {
 check
 "${ftp[@]}" --output "$backup/gate" "${base}fcc/fcc-app.inc.php"
 grep -q 'FCC 0.3.33' "$backup/gate"
+if [ "$mode" = --check-only ]; then
+  echo 'Read-only staging preflight succeeded; no remote files written.'
+  exit 0
+fi
 find "$root/public" -type f -printf '%P\n' | sort > "$backup/all"
 awk '/(^|\/)\.htaccess$/ {print}' "$backup/all" > "$backup/order"
 awk '!/(^|\/)\.htaccess$/ && !/(^|\/)(index\.(php|html)|fcc-access-core\.php)$/ {print}' "$backup/all" >> "$backup/order"

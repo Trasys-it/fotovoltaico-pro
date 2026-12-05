@@ -1,5 +1,11 @@
 name: Install tested FCC staging overlay via FTPS
 on:
+  push:
+    branches: [feature/fvp-tps-public-20261204]
+    paths:
+      - '.github/workflows/fvp-ftps-overlay-install.yml'
+      - 'scripts/install-fvp-overlay.sh'
+      - 'scripts/verify-fvp-overlay.py'
   workflow_dispatch:
     inputs:
       confirm:
@@ -14,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   install:
-    if: github.ref == 'refs/heads/feature/fvp-tps-public-20261204' && inputs.confirm == 'STAGING'
+    if: github.ref == 'refs/heads/feature/fvp-tps-public-20261204' && (github.event_name == 'push' || inputs.confirm == 'STAGING')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -32,4 +38,10 @@ jobs:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_STAGING_PASSWORD }}
-        run: bash scripts/install-fvp-overlay.sh /tmp/overlay
+        run: |
+          bash -n scripts/install-fvp-overlay.sh
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            bash scripts/install-fvp-overlay.sh /tmp/overlay --check-only
+          else
+            bash scripts/install-fvp-overlay.sh /tmp/overlay
+          fi

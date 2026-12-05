@@ -20,3 +20,6 @@ Base 1d77b6950bd3a2a81e7c3e460e79581c1aebdec5. Added isolated assembly and artif
 
 ## Staging FTPS installation workflow
 Manual-only workflow for tested artifact 15954221259 from a316501ae880dd11d783d3815b34f39c87c7737a. Checks archive digest and manifest, protected staging HTTP preflight, existing FCC gate, backups and readback, rollback on failure. Only public tree transferred; seed excluded. No production transport, no editor activation, no database changes. Must verify existing FTPS account is staging-scoped and run manually with STAGING confirmation. Backup is temporary runner-local; authenticated smoke tests and durable server backup remain necessary. Workflow not executed or tested. Artifact expires 2026-12-08.
+
+## FTPS preflight trigger
+Push-triggered execution is explicitly read-only: verifies pinned artifact, HTTPS protection and existing FCC gate using FTPS download, then exits before any backup/upload loop. Manual deployment remains separate and confirmation-gated. No default branch merge. Preflight result pending; no installation authorized by this commit alone.
