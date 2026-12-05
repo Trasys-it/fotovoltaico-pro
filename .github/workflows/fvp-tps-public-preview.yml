@@ -91,12 +91,14 @@ jobs:
           if [ -d dist/_astro ]; then while IFS= read -r f; do files+=("${f#dist/}"); done < <(find dist/_astro -type f); fi
           while IFS= read -r f; do files+=("${f#dist/}"); done < <(find dist/tps-geo -type f)
           files+=(configuratore/index.html robots.txt sitemap.xml index.html fcc/fcc-app.inc.php)
+          changed_files=()
           for f in "${files[@]}"; do
             test -s "dist/$f"
             echo "Backup check: $f"
             mkdir -p "$backup/$(dirname "$f")"
             if "${ftp[@]}" --output "$backup/$f" "$base$f"; then
               if [ "$f" = fcc/fcc-app.inc.php ]; then grep -q 'FCC 0.3.33' "$backup/$f"; fi
+              if cmp -s "dist/$f" "$backup/$f"; then continue; fi
               echo "$f" >> "$backup/existing"
             else
               rc=$?
@@ -104,13 +106,18 @@ jobs:
               echo "New public file: $f"
               echo "$f" >> "$backup/created"
             fi
+            changed_files+=("$f")
           done
           changed=1
-          for f in "${files[@]}"; do
+          for f in "${changed_files[@]}"; do
             echo "Upload and verify: $f"
             "${ftp[@]}" --upload-file "dist/$f" "$base$f"
             "${ftp[@]}" --output "$backup/verify" "$base$f"
             cmp "dist/$f" "$backup/verify"
           done
-          for path in / /blog/ /configuratore/ /fcc/ /fcc/fcc-app.inc.php /backend/; do test "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
+          for path in / /blog/ /configuratore/ /fcc/ /backend/; do test "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
+          case "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' 'https://staging.fotovoltaicopro.it/fcc/fcc-app.inc.php')" in
+            401|403) ;;
+            *) exit 1 ;;
+          esac
           echo 'Public routes and protected FCC template deployed.'

@@ -2,14 +2,15 @@
 const pilot = import.meta.env.PUBLIC_DEPLOY_ENV === 'staging' && import.meta.env.PUBLIC_TPS_GEO_PILOT === 'true';
 ---
 {pilot && <><section class="tps-geo" data-tps-geo aria-label="Misura il tetto da satellite">
-  <p>Collaudo nelle aree coperte dalle ortofoto dell’Emilia-Romagna, tra cui Imola e Faenza. La ricerca invia l’indirizzo a Photon. La misura è una proiezione orizzontale del tetto. <a href="/privacy/#tps-geo">Informativa</a></p>
+  <p>Usa le ortofoto disponibili in Lombardia e nelle aree coperte dell’Emilia-Romagna. Per le altre località puoi aprire Google Earth. La ricerca invia l’indirizzo a Photon. La misura è una proiezione orizzontale del tetto. <a href="/privacy/#tps-geo">Informativa</a></p>
   <button type="button" data-geo-start>Attiva mappa per il collaudo</button>
   <p role="status" data-geo-status></p>
   <div data-geo-tools hidden>
     <label>Via, civico e Comune <input data-geo-search type="search" autocomplete="off" maxlength="160" /></label>
     <div class="tps-geo-actions" data-geo-choices aria-label="Indirizzi trovati"></div>
     <p>Ricerca basata su <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.</p>
-    <div data-geo-map role="region" aria-label="Ortofoto del tetto" tabindex="0"></div>
+    <p><a data-geo-earth target="_blank" rel="noopener noreferrer" hidden>Apri in Google Earth</a></p>
+    <div data-geo-map hidden role="region" aria-label="Ortofoto del tetto" tabindex="0"></div>
     <p>Seleziona un indirizzo. Avvia il disegno e aggiungi almeno tre vertici. Puoi trascinarli sulla mappa. Da tastiera, sposta la mappa con le frecce e aggiungi il vertice al centro.</p>
     <div class="tps-geo-actions">
       <button type="button" data-geo-draw disabled>Inizia perimetro</button>

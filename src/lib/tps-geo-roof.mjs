@@ -1,9 +1,20 @@
 import L from 'leaflet';
 import { roofArea, validRoof } from './tps-geo-geometry.mjs';
 
-const bounds = L.latLngBounds([43.709286, 10.273176], [44.984225, 12.647846]);
-const bbox = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()].join(',');
-const ortofoto = 'https://servizigis.regione.emilia-romagna.it/wms/rer2022_rgb';
+const sources = {
+  'Emilia-Romagna': {
+    url: 'https://servizigis.regione.emilia-romagna.it/wms/rer2022_rgb',
+    layers: 'RER2022_RGB',
+    bounds: L.latLngBounds([43.709286, 10.273176], [44.984225, 12.647846]),
+    attribution: '<a href="https://geoportale.regione.emilia-romagna.it/servizi/servizi-ogc/elenco-capabilities-dei-servizi-wms/cartografia-di-base/service-42">Ortofoto RER 2022 RGB, Regione Emilia-Romagna · CC BY 4.0</a>',
+  },
+  Lombardia: {
+    url: 'https://www.cartografia.servizirl.it/arcgis5/services/BaseMap/Ortofoto2024/ImageServer/WMSServer',
+    layers: '0',
+    crs: L.CRS.EPSG4326,
+    attribution: '<a href="https://www.geoportale.regione.lombardia.it/">Ortofoto 2024, MASAF / Geoportale Regione Lombardia · CC BY 4.0</a>',
+  },
+};
 const polygonStyle = { color: '#fbe958', weight: 3, fillOpacity: .3, interactive: false };
 const fmt = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 2 });
 
@@ -26,15 +37,9 @@ function bindRoof(root) {
     part('tools').hidden = false;
     const search = part('search');
     const choices = part('choices');
-    const map = L.map(part('map'), {
-      maxBounds: bounds, maxBoundsViscosity: 1, minZoom: 12, maxZoom: 21,
-      scrollWheelZoom: false,
-    });
-    const imagery = L.tileLayer.wms(ortofoto, {
-      layers: 'RER2022_RGB', format: 'image/png', transparent: true, maxZoom: 21,
-      attribution: '<a href="https://geoportale.regione.emilia-romagna.it/servizi/servizi-ogc/elenco-capabilities-dei-servizi-wms/cartografia-di-base/service-42">Ortofoto RER 2022 RGB, Regione Emilia-Romagna · CC BY 4.0</a>',
-    });
-    imagery.on('tileerror', () => status('Ortofoto temporaneamente non disponibile. La superficie può essere inserita manualmente.'));
+    const map = L.map(part('map'), { minZoom: 12, maxZoom: 21, scrollWheelZoom: false });
+    const earth = part('earth');
+    let imagery;
     const draft = L.polygon([], polygonStyle).addTo(map);
     const markers = L.layerGroup().addTo(map);
     const vertexIcon = L.divIcon({ className: 'tps-geo-vertex', iconSize: [14, 14] });
@@ -93,16 +98,44 @@ function bindRoof(root) {
       update();
     }
 
-    function selectAddress(point, label) {
+    function setEarthLink(query) {
+      earth.hidden = !query;
+      earth.href = 'https://earth.google.com/web/search/' + encodeURIComponent(query);
+    }
+
+    function selectAddress(point, label, region) {
       ++generation;
       controller?.abort();
       choices.replaceChildren();
       search.value = label;
       clearRoofs();
+      imagery?.remove();
+      selected = false;
+      setEarthLink(point.join(','));
+      const source = Object.hasOwn(sources, region) ? sources[region] : null;
+      if (!source || (source.bounds && !source.bounds.contains(point))) {
+        part('map').hidden = true;
+        status('Ortofoto non disponibile per questo indirizzo. Apri Google Earth e inserisci la misura nel FCC.');
+        update();
+        return;
+      }
+
+      part('map').hidden = false;
+      map.invalidateSize();
       map.setView(point, 19);
-      if (!map.hasLayer(imagery)) imagery.addTo(map);
-      selected = true;
-      status('Verifica che il tetto sia visibile. La copertura delle ortofoto è parziale.');
+      const { url, layers, crs, attribution } = source;
+      imagery = L.tileLayer.wms(url, { layers, crs: crs || map.options.crs,
+        format: 'image/png', transparent: true, maxZoom: 21, attribution });
+      imagery.once('tileload', () => {
+        selected = true;
+        status('Se il tetto è visibile, traccia il perimetro. Nelle zone senza immagini puoi aprire Google Earth.');
+        update();
+      });
+      imagery.once('tileerror', () => {
+        if (!selected) status('Ortofoto non disponibile o incompleta. Puoi aprire Google Earth.');
+      });
+      imagery.addTo(map);
+      status('Caricamento dell’ortofoto…');
       update();
     }
 
@@ -115,7 +148,7 @@ function bindRoof(root) {
       controller = new AbortController();
       const timeout = setTimeout(() => controller?.abort('timeout'), 8000);
       try {
-        const params = new URLSearchParams({ q: query, bbox, limit: '5' });
+        const params = new URLSearchParams({ q: query, limit: '5', countrycode: 'IT' });
         const response = await fetch('https://photon.komoot.io/api/?' + params, { signal: controller.signal, credentials: 'omit' });
         if (!response.ok) throw new Error('Geocoder unavailable');
         const { features } = await response.json();
@@ -123,14 +156,14 @@ function bindRoof(root) {
         for (const { geometry, properties } of features) {
           const [lng, lat] = geometry.coordinates;
           const label = formatAddress(properties);
-          if (!label || !bounds.contains([lat, lng])) continue;
+          if (!label || !Number.isFinite(lat) || !Number.isFinite(lng) || properties.countrycode !== 'IT') continue;
           const option = document.createElement('button');
           option.type = 'button';
           option.textContent = label;
-          option.addEventListener('click', () => selectAddress([lat, lng], label));
+          option.addEventListener('click', () => selectAddress([lat, lng], label, properties.state));
           choices.append(option);
         }
-        status(choices.childElementCount ? 'Seleziona un indirizzo dai risultati.' : 'Nessun indirizzo trovato nell’area pilota.');
+        status(choices.childElementCount ? 'Seleziona un indirizzo dai risultati.' : 'Nessun indirizzo trovato. Puoi cercarlo in Google Earth.');
       } catch {
         if (request === generation) status('Ricerca indirizzo temporaneamente non disponibile.');
       } finally {
@@ -144,6 +177,7 @@ function bindRoof(root) {
       choices.replaceChildren();
       const request = ++generation;
       const query = search.value.trim();
+      setEarthLink(query.length >= 5 ? query + ', Italia' : '');
       if (query.length >= 5) debounce = setTimeout(() => lookup(query, request), 600);
       else status('Digita almeno cinque caratteri, includendo il Comune.');
     });
@@ -186,8 +220,7 @@ function bindRoof(root) {
       status('Superficie utile inserita nel configuratore.');
       areaInput.focus();
     });
-    map.setView([44.353, 11.714], 16);
-    status('Cerca un indirizzo nell’area pilota, per esempio Piazza Matteotti, Imola.');
+    status('Cerca un indirizzo in Italia.');
     search.focus();
   }, { once: true });
 }
