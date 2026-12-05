@@ -11,6 +11,7 @@ on:
       - 'src/lib/tps-geo-*.mjs'
       - 'scripts/tps-geo-build.mjs'
       - 'package.json'
+      - 'backend/index.php'
       - 'scripts/fcc-package-template.mjs'
       - 'tests/tps-geo*.mjs'
 permissions:
@@ -30,7 +31,7 @@ jobs:
       - name: Fetch pinned TPS master theme
         run: |
           git clone --no-checkout https://github.com/edomea/upakk.git "$RUNNER_TEMP/tps-master"
-          git -C "$RUNNER_TEMP/tps-master" checkout --detach 604bab734891ef4e5e52696b1eaf6c8812a23910
+          git -C "$RUNNER_TEMP/tps-master" checkout --detach 072810f17ae3cd55452aab52b6fc4d7deda45e92
           mkdir -p .tps-master
           cp -a "$RUNNER_TEMP/tps-master/tps/themes/tps-base" .tps-master/theme
           node -e "const p=require('./package.json');p.dependencies['@edomea/tps-theme']='file:.tps-master/theme';require('fs').writeFileSync('package.json',JSON.stringify(p,null,2))"
@@ -44,6 +45,10 @@ jobs:
         run: |
           node scripts/fcc-package-template.mjs
           php -l dist/fcc/fcc-app.inc.php
+          php -l backend/index.php
+          php tests/login-render.php
+          php tests/recovery-key.php
+          php tests/activation-digest.php
       - name: Validate public pages
         run: |
           node --input-type=module <<'NODE'
@@ -86,23 +91,29 @@ jobs:
           fi; rm -rf "$backup"; }
           trap rollback EXIT
           for path in / /backend/ /fcc/; do test "$(curl -sS --retry 2 --max-time 30 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401; done
-          # Replace only the existing 0.3.33 template; keep the login and private endpoints.
+          # The backend entry point stays on staging and requires its existing private runtime.
+          mkdir -p dist/backend
+          cp backend/index.php dist/backend/index.php
           files=(brand/fvp-logo.svg tps-avviso.js privacy/index.html blog/index.html blog/come-funziona-il-fotovoltaico/index.html blog/risparmio-e-autoconsumo/index.html blog/scegliere-impianto/index.html blog/ambiente-e-decarbonizzazione/index.html blog/incentivi-e-investimenti/index.html blog/aspetti-tecnici-e-realizzazione/index.html blog/carbon-footprint-esg/index.html blog/analisi-economica/index.html)
           if [ -d dist/_astro ]; then while IFS= read -r f; do files+=("${f#dist/}"); done < <(find dist/_astro -type f); fi
           while IFS= read -r f; do files+=("${f#dist/}"); done < <(find dist/tps-geo -type f)
-          files+=(configuratore/index.html robots.txt sitemap.xml index.html fcc/fcc-app.inc.php)
+          files+=(configuratore/index.html robots.txt sitemap.xml index.html fcc/fcc-app.inc.php backend/index.php)
           changed_files=()
           for f in "${files[@]}"; do
             test -s "dist/$f"
             echo "Backup check: $f"
             mkdir -p "$backup/$(dirname "$f")"
             if "${ftp[@]}" --output "$backup/$f" "$base$f"; then
+              if [ "$f" = backend/index.php ] && ! cmp -s "dist/$f" "$backup/$f"; then
+                actual=$(sha256sum "$backup/$f" | cut -d' ' -f1)
+                test "$actual" = "e08aea4a420890416f59152f2b08fd2acacc403fa59fdcdfff1844b7743a9c3c" || { echo "::error::Existing staging backend differs from the baseline; no files uploaded"; exit 1; }
+              fi
               if [ "$f" = fcc/fcc-app.inc.php ]; then grep -q 'FCC 0.3.33' "$backup/$f"; fi
               if cmp -s "dist/$f" "$backup/$f"; then continue; fi
               echo "$f" >> "$backup/existing"
             else
               rc=$?
-              if [ "$rc" != 78 ] || [ "$f" = fcc/fcc-app.inc.php ]; then exit "$rc"; fi
+              if [ "$rc" != 78 ] || [ "$f" = fcc/fcc-app.inc.php ] || [ "$f" = backend/index.php ]; then exit "$rc"; fi
               echo "New public file: $f"
               echo "$f" >> "$backup/created"
             fi
