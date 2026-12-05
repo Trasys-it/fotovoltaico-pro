@@ -1,4 +1,5 @@
 ---
+import TpsGeoRoof from "../../components/TpsGeoRoof.astro";
 import Base from '@edomea/tps-theme/layouts/Base.astro';
 ---
 <Base lang="it" title="FCC Risparmio – Simulatore fotovoltaico gratuito | Fotovoltaico Pro" description="Stima la produzione, l'autoconsumo e il risparmio sulla bolletta della tua impresa, con e senza batteria.">
@@ -28,6 +29,7 @@ import Base from '@edomea/tps-theme/layouts/Base.astro';
 <label>Zona indicativa di installazione<select id="solar-zone"><option value="1100">Nord Italia</option><option value="1300">Centro Italia</option><option value="1500">Sud e isole</option><option value="">Resa personalizzata</option></select></label>
 <label>Resa annua indicativa (kWh/kWp)<input name="yield" type="number" min="1" max="2500" step="1" value="1100" required/></label>
 <label>Superficie utilizzabile (m²)<input name="area" type="number" min="0.5" step="any" required/></label>
+<TpsGeoRoof />
 <label>Valutare potenze oltre 100 kWp?<select name="over100"><option value="no">No</option><option value="yes">Sì</option></select></label>
 <label>Potenza desiderata (kWp, facoltativa)<input name="desiredKwp" type="number" min="0.1" step="0.01" placeholder="Calcolata automaticamente"/></label>
 </div>

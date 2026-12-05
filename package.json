@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "astro": "5.16.0",
-    "@edomea/tps-theme": "0.5.1"
+    "@edomea/tps-theme": "0.5.1",
+    "leaflet": "1.9.4"
   }
 }
