@@ -17,3 +17,6 @@ Base 064c4bae72e1994c1530920d9c94da2af5237527, pinned upstream 3158cf658d1e5f4f1
 
 ## Staging overlay package
 Base 1d77b6950bd3a2a81e7c3e460e79581c1aebdec5. Added isolated assembly and artifact workflow for existing staging, with SHA-256 manifest, FCC protected template, town dataset, geographic resources, editor vendor and seed outside public tree. This is an overlay, not a clean installation, not complete TPS Core parity and not a production release. Existing server bootstrap/assets and private data must be retained. No FTPS step, no server writes. Verify artifact and test run before deployment; missing photos or pre-existing server assets are not certified by the overlay. Editor activation and import still pending.
+
+## Staging FTPS installation workflow
+Manual-only workflow for tested artifact 15954221259 from a316501ae880dd11d783d3815b34f39c87c7737a. Checks archive digest and manifest, protected staging HTTP preflight, existing FCC gate, backups and readback, rollback on failure. Only public tree transferred; seed excluded. No production transport, no editor activation, no database changes. Must verify existing FTPS account is staging-scoped and run manually with STAGING confirmation. Backup is temporary runner-local; authenticated smoke tests and durable server backup remain necessary. Workflow not executed or tested. Artifact expires 2026-12-08.
