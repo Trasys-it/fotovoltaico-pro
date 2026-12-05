@@ -27,6 +27,11 @@ function backendSectionPermission(string $section):?string{return [
  'home'=>'dashboard.view','profile'=>'profile.self','users'=>'users.directory','smtp'=>'smtp.manage','backup'=>'backup.manage','plugins'=>'plugins.manage','staging'=>'staging.manage','updates'=>'updates.manage','security'=>'security.manage','fcc'=>'security.manage','settings'=>'settings.technical',
  'posts'=>'posts.manage','pages'=>'pages.manage','media'=>'media.manage','seo'=>'seo.manage','analytics'=>'analytics.view','ai'=>'ai.manage','commerce'=>'commerce.manage'
  ][$section]??null;}
+function operationalSectionAllowed(string $role,string $section):bool{
+ $any=['posts'=>['posts.manage','posts.publish','posts.review','posts.draft','posts.own.draft'],'media'=>['media.manage','media.upload']][$section]??[backendSectionPermission($section)??''];
+ foreach($any as $p)if($p!==''&&roleAllows($role,$p))return true;
+ return false;
+}
 function backendActionPermission(string $action):?string{return [
  'plugin_prepare'=>'plugins.manage','plugin_install'=>'plugins.manage','plugin_remove'=>'plugins.manage','logout'=>'profile.self','invite_save'=>'users.operational.provision','invite_send'=>'users.operational.provision','invite_save_send'=>'users.operational.provision','invite_revoke'=>'users.operational.provision','operational_provision'=>'users.operational.provision','admin_profile_save'=>'users.technical.manage','change_password'=>'profile.self','change_email'=>'profile.self','mfa_begin'=>'profile.self','mfa_finish'=>'profile.self','mfa_cancel'=>'profile.self','smtp_save'=>'smtp.manage','smtp_test'=>'smtp.manage','revoke_others'=>'security.manage','tps_security_keys'=>'security.manage','tps_security_activate'=>'security.manage','tps_security_disable'=>'security.manage','fcc_password_save'=>'security.manage','fcc_catalog_import'=>'security.manage'
  ][$action]??null;}
