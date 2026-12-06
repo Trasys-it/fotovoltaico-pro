@@ -1,6 +1,6 @@
 ---
 title: "Ambiente e decarbonizzazione"
-description: "Il sole è una risorsa gratuita; impianti e manutenzione hanno un costo. Il fotovoltaico può ridurre le emissioni associate all’elettricità, considerando anch"
+description: "Come valutare la riduzione delle emissioni del fotovoltaico aziendale considerando produzione, autoconsumo e ciclo di vita."
 published: 2026-12-04
 author: Redazione Fotovoltaico Pro
 draft: false

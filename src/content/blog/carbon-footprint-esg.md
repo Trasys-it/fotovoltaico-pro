@@ -1,6 +1,6 @@
 ---
-title: "Carbon footprint ed ESG"
-description: "Misurare le emissioni e documentare l’origine dell’energia aiuta il percorso di sostenibilità. Un impianto non conferisce automaticamente una certificazione "
+title: "Carbon footprint e fotovoltaico aziendale"
+description: "Come documentare energia prodotta, autoconsumata e acquistata per valutare la carbon footprint aziendale."
 published: 2026-12-04
 author: Redazione Fotovoltaico Pro
 draft: false

@@ -1,6 +1,6 @@
 ---
-title: "Risparmio e autoconsumo"
-description: "Consumare l’energia nel momento in cui viene prodotta può ridurre gli acquisti dalla rete. Il risultato dipende dai profili orari, dalla tariffa e dal dimens"
+title: "Risparmio e autoconsumo nel fotovoltaico aziendale"
+description: "Scopri come stimare il risparmio del fotovoltaico aziendale usando le fasce della bolletta, gli orari di attività e il dimensionamento."
 published: 2026-12-04
 author: Redazione Fotovoltaico Pro
 draft: false
@@ -17,5 +17,11 @@ Due imprese con uguali consumi annuali possono avere autoconsumi differenti. La 
 ## Valutare il beneficio
 
 Il costo medio della bolletta non coincide necessariamente con le componenti evitabili. Separare risparmio in bolletta, ricavi da immissione e benefici CER rende il confronto più trasparente.
+
+## Esempio con e senza batteria
+
+Un capannone produce 80.000 kWh l’anno e usa direttamente 55.000 kWh. L’autoconsumo è circa il 69% della produzione. Con un costo evitabile ipotetico di 0,20 euro/kWh, il risparmio in bolletta è circa 11.000 euro l’anno. I 25.000 kWh immessi in rete hanno una valorizzazione separata.
+
+Se una batteria consente di usare altri 8.000 kWh l’anno dopo le perdite di accumulo, nello stesso esempio il risparmio in bolletta aumenta di 1.600 euro. Nel confronto economico vanno inclusi anche la minore energia immessa e il costo dell’accumulo. Per approfondire, vedi [come dimensionare l’impianto](/blog/scegliere-impianto/) e [come valutare investimento e rientro](/blog/analisi-economica/).
 
 [Calcola il risparmio](/configuratore/).

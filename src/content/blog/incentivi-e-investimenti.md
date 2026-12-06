@@ -18,4 +18,10 @@ Acquisto diretto, finanziamento, leasing e noleggio operativo presentano condizi
 
 Incentivi e benefici fiscali richiedono la verifica dei requisiti, delle scadenze e della normativa applicabile. Separare il beneficio operativo dagli eventuali effetti fiscali evita di attribuire al progetto vantaggi non ancora verificati.
 
+## Dove verificare le misure
+
+Per orientarti sull’autoproduzione consulta il [Portale Autoconsumo del GSE](https://autoconsumo.psn.gse.it/). Per requisiti e procedure delle agevolazioni alle imprese consulta i [decreti attuativi del MIMIT](https://www.mimit.gov.it/it/normativa/decreti-interministeriali) e il bando applicabile. Prima di inserire una misura nel piano economico, verifica spese ammissibili, scadenze e condizioni di cumulo.
+
+Fonti consultate il 6 dicembre 2026.
+
 [Calcola il risparmio](/configuratore/).
