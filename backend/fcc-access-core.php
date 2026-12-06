@@ -46,5 +46,5 @@ function fccRequireEnvironment():void{
 function fccRequireSession():void{
  fccRequireEnvironment();
  try{fccSessionStart();$ok=fccSessionValid(fccPasswordHash(fccPrivateRoot()),$_SESSION,time());session_write_close();if($ok)return;}catch(Throwable $e){}
- http_response_code(401);header('Content-Type: application/json; charset=utf-8');echo '{"message":"Accesso FCC necessario."}';exit;
+ http_response_code(401);header('Content-Type: application/json; charset=utf-8');echo '{"message":"Accedi al configuratore commerciale."}';exit;
 }

@@ -116,8 +116,8 @@ jobs:
           "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-produzione.zip" "ftp://$FTP_SERVER:21/$name"
           "${ftp[@]}" --output "$RUNNER_TEMP/fvp-roundtrip.zip" "ftp://$FTP_SERVER:21/$name"
           cmp "$RUNNER_TEMP/fvp-produzione.zip" "$RUNNER_TEMP/fvp-roundtrip.zip"
-          (cd fvp-staging-package/public && zip -q -r "$RUNNER_TEMP/fvp-public-copy.zip" index.html configuratore/index.html _astro)
-          patch="fvp-public-copy-$GITHUB_SHA.zip"
-          "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-public-copy.zip" "ftp://$FTP_SERVER:21/$patch"
+          (cd fvp-staging-package/public && zip -q -r "$RUNNER_TEMP/fvp-site-copy.zip" index.html configuratore/index.html blog fcc/index.php fcc/fcc-app.inc.php fcc/send-proposal-v1.php backend/fcc-access-core.php tps-geo/roof.js _astro)
+          patch="fvp-site-copy-$GITHUB_SHA.zip"
+          "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-site-copy.zip" "ftp://$FTP_SERVER:21/$patch"
           "${ftp[@]}" --output "$RUNNER_TEMP/fvp-patch-roundtrip.zip" "ftp://$FTP_SERVER:21/$patch"
-          cmp "$RUNNER_TEMP/fvp-public-copy.zip" "$RUNNER_TEMP/fvp-patch-roundtrip.zip"
+          cmp "$RUNNER_TEMP/fvp-site-copy.zip" "$RUNNER_TEMP/fvp-patch-roundtrip.zip"

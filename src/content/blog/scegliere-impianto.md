@@ -18,4 +18,4 @@ Raccogliere consumi annui, orari di attività, dimensioni e caratteristiche dell
 
 La potenza installabile non coincide necessariamente con quella economicamente conveniente. Una batteria può spostare nel tempo una parte della produzione, ma richiede una valutazione dei costi, delle perdite e dei carichi residui. La stima non sostituisce le verifiche strutturali ed elettriche.
 
-[Scopri il configuratore FCC](/configuratore/).
+[Calcola il risparmio](/configuratore/).

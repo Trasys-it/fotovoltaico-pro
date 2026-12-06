@@ -18,4 +18,4 @@ I moduli trasformano la luce in corrente continua. L'inverter la converte in cor
 
 L'energia utilizzata mentre viene prodotta riduce i prelievi dalla rete. L'eccedenza può essere immessa in rete o accumulata. La potenza nominale si esprime in kWp, l'energia prodotta in kWh. La resa varia con località, stagione, orientamento e ombre.
 
-[Scopri il configuratore FCC](/configuratore/).
+[Calcola il risparmio](/configuratore/).

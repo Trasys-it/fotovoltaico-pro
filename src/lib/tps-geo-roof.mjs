@@ -115,7 +115,7 @@ function bindRoof(root) {
       const source = Object.hasOwn(sources, region) ? sources[region] : null;
       if (!source || (source.bounds && !source.bounds.contains(point))) {
         part('map').hidden = true;
-        status('Ortofoto non disponibile per questo indirizzo. Apri Google Earth e inserisci la misura nel FCC.');
+        status('Ortofoto non disponibile per questo indirizzo. Apri Google Earth e inserisci la misura nel calcolatore.');
         update();
         return;
       }

@@ -16,6 +16,6 @@ La bolletta fornisce un punto di partenza per stimare consumi e spesa. Produzion
 
 ## Sostenibilità della rata
 
-Il beneficio operativo annuo diviso per dodici è un equivalente medio mensile, non una garanzia di incasso. Anticipi, riscatti, imposte e costi accessori richiedono una valutazione separata. FCC propone una sensibilità indicativa ±15%, non una garanzia di accuratezza.
+Il beneficio operativo annuo diviso per dodici è un equivalente medio mensile, non una garanzia di incasso. Anticipi, riscatti, imposte e costi accessori richiedono una valutazione separata. Il calcolatore mostra un intervallo indicativo di ±15%.
 
-[Scopri il configuratore FCC](/configuratore/).
+[Calcola il risparmio](/configuratore/).

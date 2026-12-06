@@ -18,4 +18,4 @@ Il sole è una risorsa rinnovabile; i moduli, l'inverter, il montaggio e la manu
 
 Registrare produzione, autoconsumo e prelievi permette di documentare il contributo energetico dell'impianto. La quantificazione delle emissioni richiede fattori e metodi coerenti con il perimetro di valutazione.
 
-[Scopri il configuratore FCC](/configuratore/).
+[Calcola il risparmio](/configuratore/).

@@ -18,4 +18,4 @@ Due imprese con uguali consumi annuali possono avere autoconsumi differenti. La 
 
 Il costo medio della bolletta non coincide necessariamente con le componenti evitabili. Separare risparmio in bolletta, ricavi da immissione e benefici CER rende il confronto più trasparente.
 
-[Scopri il configuratore FCC](/configuratore/).
+[Calcola il risparmio](/configuratore/).

@@ -18,4 +18,4 @@ Acquisto diretto, finanziamento, leasing e noleggio operativo presentano condizi
 
 Incentivi e benefici fiscali richiedono la verifica dei requisiti, delle scadenze e della normativa applicabile. Separare il beneficio operativo dagli eventuali effetti fiscali evita di attribuire al progetto vantaggi non ancora verificati.
 
-[Scopri il configuratore FCC](/configuratore/).
+[Calcola il risparmio](/configuratore/).

@@ -18,4 +18,4 @@ La superficie disponibile va verificata insieme alle caratteristiche strutturali
 
 Il progetto considera gli adempimenti applicabili e le condizioni del distributore. Installazione, verifiche e collaudo precedono la messa in esercizio. Monitoraggio e manutenzione aiutano a controllare il funzionamento nel tempo.
 
-[Scopri il configuratore FCC](/configuratore/).
+[Calcola il risparmio](/configuratore/).

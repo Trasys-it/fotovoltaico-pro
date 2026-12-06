@@ -18,4 +18,4 @@ La carbon footprint descrive le emissioni associate a un perimetro definito. Reg
 
 L'ambiente è una componente del quadro ESG, insieme agli aspetti sociali e di governance. Un impianto non conferisce automaticamente una certificazione carbon free. Le dichiarazioni ambientali richiedono evidenze e metodologie coerenti.
 
-[Scopri il configuratore FCC](/configuratore/).
+[Calcola il risparmio](/configuratore/).
