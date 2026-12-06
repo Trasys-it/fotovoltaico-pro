@@ -26,3 +26,6 @@ Push-triggered execution is explicitly read-only: verifies pinned artifact, HTTP
 
 ## Approved staging overlay transfer
 Preflight run 47571927233 passed with verified archive and no writes. One explicitly named commit triggers install mode on integration branch only; subsequent ordinary pushes remain check-only. Pinned artifact 15954221259, no production, no DB import, no Editor activation. Transfer outcome pending. This is not a full Core migration.
+
+## 2026-12-06 — FCC roof UI copy
+Staging overlay installation run 47572087017 succeeded (verified transfer); authenticated FCC/Editor smoke tests remain pending. User requested label «Verifica la superficie» and short satellite imagery explanation. Shared TpsGeoRoof component updated for both public and restricted FCC; privacy and measurement notes moved inside tools. No calculation, geometry, access or production changes. Existing staging preview workflow is triggered by component change; outcome pending.

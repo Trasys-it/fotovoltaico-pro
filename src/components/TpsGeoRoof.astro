@@ -2,10 +2,11 @@
 const pilot = import.meta.env.PUBLIC_DEPLOY_ENV === 'staging' && import.meta.env.PUBLIC_TPS_GEO_PILOT === 'true';
 ---
 {pilot && <><section class="tps-geo" data-tps-geo aria-label="Misura il tetto da satellite">
-  <p>Usa le ortofoto disponibili in Lombardia e nelle aree coperte dell’Emilia-Romagna. Per le altre località puoi aprire Google Earth. La ricerca invia l’indirizzo a Photon. La misura è una proiezione orizzontale del tetto. <a href="/privacy/#tps-geo">Informativa</a></p>
-  <button type="button" data-geo-start>Attiva mappa per il collaudo</button>
+  <button type="button" data-geo-start aria-describedby="geo-surface-description">Verifica la superficie</button>
+  <p id="geo-surface-description">Calcolo della superficie del tetto da immagini satellitari e ortofoto.</p>
   <p role="status" data-geo-status></p>
   <div data-geo-tools hidden>
+    <p>Usa le ortofoto dove disponibili oppure apri Google Earth. La ricerca invia l’indirizzo a Photon. La misura è una proiezione orizzontale del tetto. <a href="/privacy/#tps-geo">Informativa</a></p>
     <label>Via, civico e Comune <input data-geo-search type="search" autocomplete="off" maxlength="160" /></label>
     <div class="tps-geo-actions" data-geo-choices aria-label="Indirizzi trovati"></div>
     <p>Ricerca basata su <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.</p>
