@@ -1,0 +1,23 @@
+name: TPS Core adoption inventory
+on:
+  push:
+    branches: [feature/fvp-tps-core-adoption]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned developer master
+        run: |
+          git clone --no-checkout https://github.com/edomea/upakk.git "$RUNNER_TEMP/tps-master"
+          git -C "$RUNNER_TEMP/tps-master" checkout --detach d28290ca2167f5b29a77f8f6bc6eb2a1e17de433
+      - name: Audit exact sources without deployment
+        run: python3 scripts/audit-tps-core.py "$RUNNER_TEMP/tps-master"
+      - name: Preserve FCC regression
+        run: |
+          php tests/fcc-access.php
+          php tests/fcc-environments.php
+          node tests/fcc.mjs
