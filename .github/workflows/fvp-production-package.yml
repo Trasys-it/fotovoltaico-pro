@@ -28,6 +28,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Verify both production FTPS connections
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_PRODUCTION_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
+          FTP_PRODUCTION_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
+          FTP_PRODUCTION_INBOX_PASSWORD: ${{ secrets.FTP_PRODUCTION_INBOX_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test "$FTP_PRODUCTION_USERNAME" = deploy-production@fotovoltaicopro.it
+          test -n "$FTP_PRODUCTION_PASSWORD" && test -n "$FTP_PRODUCTION_INBOX_PASSWORD"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60)
+          "${ftp[@]}" --user "$FTP_PRODUCTION_USERNAME:$FTP_PRODUCTION_PASSWORD" \
+            --output /dev/null "ftp://$FTP_SERVER:21/index.html"
+          echo "Production document root is reachable over FTPS."
+          "${ftp[@]}" --user "deploy-production-inbox@fotovoltaicopro.it:$FTP_PRODUCTION_INBOX_PASSWORD" \
+            --list-only --output /dev/null "ftp://$FTP_SERVER:21/"
+          echo "Private production inbox is reachable over FTPS."
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
