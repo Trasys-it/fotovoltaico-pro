@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 const out='fvp-staging-package';
 await fs.rm(out,{recursive:true,force:true});
 await fs.mkdir(out+'/public',{recursive:true});
@@ -14,11 +15,22 @@ for(const f of await walk('dist')){
  assert(!/\.(?:php|json|txt|xml|html|js|css|svg|webp|png|jpg|jpeg|woff2?|ico|map|gif|avif|pdf|webmanifest)$/i.test(rel)||!/(?:^|\/)(?:config\.php|\.env|app\.key|activation\.token|fcc-access\.hash)$/.test(rel));
  await copy(f,out+'/public/'+rel);
 }
-const explicit=['backend/site.php','backend/site-config.php','backend/fcc-access-core.php','backend/fcc-catalog.php','backend/rbac-core.php','backend/operational-auth.php','backend/operational-view.php'];
+const explicit=['backend/site.php','backend/site-config.php','backend/image-variants.php','backend/plugin-runtime.php','backend/fcc-access-core.php','backend/fcc-catalog.php','backend/rbac-core.php','backend/operational-auth.php','backend/operational-view.php'];
 for(const f of explicit)await copy(f,out+'/public/'+f);
 for(const root of ['backend/content','backend/content-schemas','backend/editor']){
  for(const f of await walk(root))await copy(f,out+'/public/'+f);
 }
+const pluginRoot = out + '/public/backend/plugins';
+for (const id of ['tps-image-optimizer', 'tps-newsletter-social', 'tps-seo-manager']) {
+ const source = 'tps/plugins/' + id;
+ for (const file of await walk(source)) {
+  const relative = file.slice(source.length + 1);
+  if (relative.startsWith('tests/') || relative.endsWith('.md')) continue;
+  await copy(file, pluginRoot + '/' + id + '/' + relative);
+ }
+ assert.match(await fs.readFile(pluginRoot + '/' + id + '/.htaccess', 'utf8'), /Require all denied/);
+}
+execFileSync('python3', ['scripts/plugin-files-manifest.py', pluginRoot], {stdio: 'inherit'});
 for(const f of await walk('fcc-runtime')){
  const rel=f.slice('fcc-runtime/'.length);
  if(rel==='entry.html')continue;

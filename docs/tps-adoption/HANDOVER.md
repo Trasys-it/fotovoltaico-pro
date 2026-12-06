@@ -1,20 +1,21 @@
-# TPS Core adoption — Fotovoltaico Pro
+# Adozione TPS Core in Fotovoltaico Pro
 
-Master: edomea/upakk @ d28290ca2167f5b29a77f8f6bc6eb2a1e17de433
-FVP baseline: ab09070fb2b0a1695825cb9d9eb01173fb019a82
-Branch: feature/fvp-tps-core-adoption
+- Master verificato: `edomea/upakk@f4fcbd4c335b92e7afe107160de6b4440d3aa924`.
+- Branch di lavoro: `feature/fvp-tps-core-adoption`, base `7f45c0f38a2442a560f28fcdc443e487279c1871`.
+- Baseline staging: `ab09070fb2b0a1695825cb9d9eb01173fb019a82`.
 
-Staging remains on the existing integration branch. This branch is isolated and must not deploy until the adoption checks and authenticated FCC regression pass.
+## Componenti adottati
 
-## Inventory
-{"missing":41,"different":30,"identical":39}. See core-inventory.json for exact blob identifiers. Optional commerce, shipping and other master modules are included in the inventory, not asserted to be required. Local site.php and content-schemas excluded. The inventory is a baseline, not a certification.
+L'Editor e l'archivio contenuti usano i sorgenti ufficiali con il contratto delle varianti immagini. Runtime, Plugin Manager, sessioni plugin, TPS Release, strumenti di cron, contenuti e copia delle identità sono allineati byte per byte ai gruppi dichiarati in `core-inventory.json`. La CI controlla gli hash rispetto al commit Master fissato.
 
-## Required migration gates
-- Separate FCC administrative actions from legacy index.php using the official plugin contract; submit reusable FCC plugin to developer master for review before shared release.
-- Preserve fvp_ identity tables and encrypted MFA/account data. Audit schemas and backup before any mapping to twc_ tables; do not rename or delete live tables blindly.
-- Use master core and common plugins without permanent forks; local site definition, theme, content and FTPS transport remain project configuration.
-- Keep production disabled pending independent credentials/database provisioning and release acceptance.
-- Preserve existing FCC functions and protected price lists; test against baseline incl. public/private, geographic tools, PDF, SMTP, without real email in CI.
-- Editor import is pending: original articles remain Markdown; no database or server writes on this branch.
+Newsletter e Social 0.2.0, SEO Manager 0.5.3 e Image Optimizer 0.1.0 sono in `tps/plugins/`. L'overlay FTPS include questi tre plugin in `backend/plugins/` con protezione Apache e manifest generati dallo script ufficiale. Il pacchetto contiene sorgenti, asset e manifest di runtime. TPS Security 1.0.1 è già identico al Master nella cartella usata dall'adattatore Fotovoltaico Pro. L'assemblaggio non scrive stati di attivazione, configurazioni o pianificazioni.
 
-No migration or deploy performed. Existing successful FCC CI and staging FTPS transfer are previous checkpoints, not acceptance of this branch.
+L'inventario complessivo rileva 96 file identici, 23 differenti e 37 mancanti. Il perimetro di 156 file include moduli opzionali del Master e componenti aggiunti da questo passaggio. I file differenti o mancanti non fanno parte dei gruppi dichiarati identici.
+
+## Verifiche e ripresa
+
+- In locale sono passati il confronto con gli hash Master, i 96 scenari commerciali FCC, i profili weekend, i casi prudenziali e i controlli geometrici.
+- La CI del branch esegue lint PHP e test dei plugin, di RBAC, dell'accesso FCC e dell'isolamento degli ambienti. La configurazione adottata non contiene job di deploy.
+- La migrazione di utenti, sessioni, chiavi MFA e tabelle `fvp_` richiede un backup persistente, un ripristino di prova e verifica dello strumento identità su un ambiente isolato. L'ingresso legacy continua a gestire l'accesso FCC.
+- Prima della pubblicazione occorre collegare l'intero pannello al runtime ufficiale, preservando ruoli e permessi, integrare impostazioni Newsletter, SEO e modelli Photo locali, verificare import e pubblicazione Editor e collaudare TPS Release con FTPS. Nessun cron, invio, indicizzazione, migrazione o deploy è stato avviato.
+- Riferimenti storici: [checkpoint precedente](../HANDOVER-FVP-WOW-K-2026-12-06.md) e [registro di adozione](DEVELOPMENT-LOG.md).
