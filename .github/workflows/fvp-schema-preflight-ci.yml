@@ -35,6 +35,8 @@ jobs:
               'name' => 'ci_fv_stage', 'user' => 'twc_ci', 'password' => 'ci-only-password',
           ]];
           PHP
+          docker exec -e MYSQL_PWD=ci-root-password "${{ job.services.mysql.id }}" mysql -uroot \
+            -e "ALTER USER 'twc_ci'@'%' IDENTIFIED WITH mysql_native_password BY 'ci-only-password';"
           mkdir -p "$RUNNER_TEMP/fvp-mysql"
           # The site connector uses localhost, so point PDO at the fixture socket proxy.
           sudo apt-get update -qq
