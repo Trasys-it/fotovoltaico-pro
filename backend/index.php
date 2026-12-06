@@ -21,6 +21,10 @@ require_once __DIR__.'/plugins/tps-security/src/admin.php';
 function fvpTpsSecurity(string $dir):TpsSecurity{return TpsSecurity::forInstall($dir,[webCoreHost(WEB_CORE_ENVIRONMENT)]);}
 require __DIR__.'/rbac-core.php';
 require __DIR__.'/plugin-manager.php';
+const TWC_CORE_ACTIONS=['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','plugin_prepare','plugin_install','plugin_remove','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke','tps_security_keys','tps_security_activate','tps_security_disable','fcc_password_save','fcc_catalog_import','backup_drive_save','backup_drive_connect','plugin_activate','plugin_deactivate','plugin_update','plugin_release','plugin_unlock','plugin_toggle'];
+final class TwcUnlockDone extends Exception{}
+require_once __DIR__.'/plugin-session.php';
+function twcPluginAllowed(string $role,string $permission):bool{$known=false;foreach(roleCatalog() as $r)if(in_array($permission,$r[1],true)){$known=true;break;}return $known?roleAllows($role,$permission):$role==='technical_admin';}
 require __DIR__.'/account-provision.php';
 require __DIR__.'/account-invite.php';
 require __DIR__.'/operational-auth.php';
@@ -122,14 +126,82 @@ try{
   $challenge=$_SESSION['master_challenge'];if(($challenge['until']??0)<time()){unset($_SESSION['master_challenge']);}else{$view='master_proof';}
  }
  if(!$admin&&isset($_SESSION['enroll'])&&($_SESSION['enroll_until']??0)>time())$view='enroll';
+ $twcRuntime=null;
+ if($view==='dashboard'){
+  require_once __DIR__.'/plugin-runtime.php';
+  try{
+   $twcRuntime=new TwcRuntime($dir,__DIR__.'/plugins',$pdo,(string)webCoreSiteDefinition()['version'],TWC_CORE_ACTIONS);
+   foreach($twcRuntime->boot() as $id=>$issue)error_log('TPS plugin '.$id.': '.$issue);
+  }catch(Throwable $e){error_log('TPS plugin runtime '.get_class($e));$twcRuntime=null;}
+  if(isset($_GET['plugin_asset'])&&is_string($_GET['plugin_asset'])){
+   TwcRuntime::serveAsset($dir,__DIR__.'/plugins',$_GET['plugin_asset']);exit;
+  }
+ }
  if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
   if($act==='logout'){if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM twc_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);auditEvent($pdo,'logout','success');}$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','plugin_prepare','plugin_install','plugin_remove','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke','tps_security_keys','tps_security_activate','tps_security_disable','fcc_password_save','fcc_catalog_import','backup_drive_save','backup_drive_connect'],true))throw new RuntimeException('action');
+  $pluginAction=is_string($act)?($twcRuntime?->actions[$act]??null):null;
+  if(!in_array($act,TWC_CORE_ACTIONS,true)&&$pluginAction===null)throw new RuntimeException('action');
   if($view==='dashboard'){
-   $permission=is_string($act)?backendActionPermission($act):null;
-   if($permission===null||!roleAllows(legacyBackendRole($admin),$permission)){auditEvent($pdo,'authorization_denied','failure');http_response_code(403);exit('Operazione non autorizzata.');}
+   $role=legacyBackendRole($admin);
+   $permission=$pluginAction?$pluginAction['permission']:(is_string($act)?backendActionPermission($act):null);
+   if($permission===null||!($pluginAction?twcPluginAllowed($role,$permission):roleAllows($role,$permission))){auditEvent($pdo,'authorization_denied','failure');http_response_code(403);exit('Operazione non autorizzata.');}
+  }
+  if(($pluginAction || in_array($act,['plugin_toggle','plugin_activate','plugin_deactivate','plugin_update','plugin_release','plugin_unlock'],true)) && $view!=='dashboard'){
+   http_response_code(403);exit('Operazione non autorizzata.');
+  }
+  if($act==='plugin_toggle'){
+   // Interruttore dei plugin: un clic durante la sessione di gestione plugin (password + TOTP all'ingresso, 15 minuti di inattività).
+   $notice='Sessione di gestione plugin scaduta: rientra con password e codice Authenticator.';$success=false;
+   if(twcPluginSessionOpen()&&$twcRuntime){twcPluginSessionTouch();
+    try{
+     $pid=(string)($_POST['plugin_id']??'');if(!preg_match('/^[a-z][a-z0-9-]{2,62}$/D',$pid))throw new RuntimeException('plugin non valido');
+     $status=$twcRuntime->plugins[$pid]['status']??'';$on=($_POST['to']??'')==='on';
+     if(in_array($status,['core','suspended'],true)){$twcRuntime->setSuspended($pid,!$on);$notice=$on?'Plugin ripreso.':'Plugin sospeso: nessun effetto finché non lo riaccendi.';}
+     elseif($on){if($status==='quarantined')$twcRuntime->release($pid);$twcRuntime->reenable($pid);$notice='Plugin riacceso.';}
+     else{$twcRuntime->deactivate($pid);$notice='Plugin spento.';}
+     $success=true;
+    }catch(Throwable $ex){error_log('TPS plugin toggle failure '.get_class($ex));$notice='Operazione non riuscita: '.mb_substr($ex->getMessage(),0,200);}
+   }
+   auditEvent($pdo,'plugin_toggle'.(isset($pid)?'_'.$pid:''),$success?'success':'failure');$_SESSION['plugin_runtime_notice']=$notice;header('Location: ./?section=plugins#runtime',true,303);exit;
+  }
+  if(in_array($act,['plugin_activate','plugin_deactivate','plugin_update','plugin_release','plugin_unlock'],true)||$pluginAction){
+   // TPS Plugin Runtime: ingresso nella gestione (password + TOTP), gestione nella sessione aperta, azioni dei plugin (password + TOTP se il plugin lo richiede).
+   $needReauth=$act==='plugin_unlock'||($pluginAction&&$pluginAction['reauth']);$success=false;$notice='Autenticazione errata.';$authOk=!$needReauth;
+   if(!$pluginAction&&$act!=='plugin_unlock'){$authOk=twcPluginSessionOpen();if($authOk)twcPluginSessionTouch();else $notice='Sessione di gestione plugin scaduta: rientra con password e codice Authenticator.';}
+   if($needReauth){
+    limitAttempt($dir);
+    $pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
+    $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$admin['password_hash'])?otpStep(unseal($admin['totp_cipher'],keyRead($dir)),$otp,(int)$admin['last_step']):null;
+    if($step!==null){$q=$pdo->prepare('UPDATE twc_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$step,$admin['password_hash'],$admin['totp_cipher']]);$authOk=$q->rowCount()===1;}
+   }
+   // Se la riautenticazione di un'azione di plugin fallisce si torna comunque alla sezione del plugin (con l'avviso), non alla gestione plugin.
+   $back=$pluginAction&&$twcRuntime?'./?section='.rawurlencode((string)array_key_first(array_filter($twcRuntime->sections,fn($s)=>$s['plugin']===$pluginAction['plugin'])) ?: 'plugins'):'./?section=plugins';
+   if($authOk){
+    try{
+     if(!$twcRuntime)throw new RuntimeException('runtime non disponibile');
+     if($pluginAction){
+      $back='./?section='.rawurlencode((string)array_key_first(array_filter($twcRuntime->sections,fn($s)=>$s['plugin']===$pluginAction['plugin'])) ?: 'plugins');
+      $post=$_POST;unset($post['current_password'],$post['otp'],$post['csrf']);
+      $notice=(string)$twcRuntime->run($pluginAction['plugin'],$pluginAction['handler'],$post,(string)($_SERVER['REMOTE_ADDR']??''));$success=true;
+     }else{
+      if($act==='plugin_unlock'){twcPluginSessionTouch();$notice='';$success=true;$back='./?section=plugins#runtime';throw new TwcUnlockDone();}
+      $pid=(string)($_POST['plugin_id']??'');if(!preg_match('/^[a-z][a-z0-9-]{2,62}$/D',$pid))throw new RuntimeException('plugin non valido');
+      if(in_array($act,['plugin_activate','plugin_update'],true)){
+       if($act==='plugin_activate'&&($_POST['approve_capabilities']??'')!=='1')throw new RuntimeException('approva le capacità richieste dal plugin');
+       // Backup del Core prima di attivare o aggiornare un plugin: se è configurato e non riesce, l'operazione si ferma.
+       require_once __DIR__.'/backup/backup-core.php';
+       if(bkpConfigured(bkpSettings($dir)))bkpRun($pdo,$dir,'preupdate',($act==='plugin_activate'?'attivazione':'aggiornamento').' plugin '.$pid,(string)$admin['username'],webCoreProjectName().' backup - '.webCoreHost(WEB_CORE_ENVIRONMENT),null,'bkpHttp');
+       $act==='plugin_activate'?$twcRuntime->activate($pid):$twcRuntime->update($pid);
+       $notice=$act==='plugin_activate'?'Plugin attivato.':'Plugin aggiornato.';
+      }elseif($act==='plugin_deactivate'){$twcRuntime->deactivate($pid);$notice='Plugin disattivato.';}
+      else{$twcRuntime->release($pid);$notice='Quarantena rimossa: il plugin resta disattivo finché non lo riattivi.';}
+      $success=true;
+     }
+    }catch(TwcUnlockDone){}catch(Throwable $ex){error_log('TPS runtime action failure '.get_class($ex));$notice='Operazione non riuscita: '.mb_substr($ex->getMessage(),0,200);}
+   }
+   auditEvent($pdo,$act.(isset($pid)?'_'.$pid:''),$success?'success':'failure');$_SESSION['plugin_runtime_notice']=$notice;header('Location: '.$back,true,303);exit;
   }
   if(in_array($act,['backup_drive_save','backup_drive_connect'],true)){
    if($view!=='dashboard'||!$admin||!roleAllows(legacyBackendRole($admin),'backup.manage')){http_response_code(403);exit;}
@@ -435,7 +507,7 @@ try{
 }catch(Throwable $ex){$view='unavailable';http_response_code(503);error_log('FVP backend startup/operation failure: '.get_class($ex).' code '.preg_replace('/[^A-Za-z0-9]/','',(string)$ex->getCode()));$message='Servizio temporaneamente non disponibile. Non ripetere la configurazione iniziale.';}
 if($view==='login'&&isset($_SESSION['activation_error'])){$message=$_SESSION['activation_error'];unset($_SESSION['activation_error']);}
 if($view==='login'&&($_SESSION['profile_notice']??false)){unset($_SESSION['profile_notice']);$message='Profilo aggiornato. Accedi nuovamente con le credenziali attuali.';}
-if($view==='dashboard'){$backendRole=legacyBackendRole($admin);$requestedSection=$_GET['section']??'home';if(!is_string($requestedSection)||($permission=backendSectionPermission($requestedSection))===null||!roleAllows($backendRole,$permission)){http_response_code(403);exit('Sezione non autorizzata.');}if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);$adminProfile=[];$pendingAccounts=[];if(in_array($_GET['section']??null,['users','profile'],true)){$pendingAccounts=$pdo->query('SELECT p.id,p.username,p.email,p.role_id,p.created_at,i.issued_at,i.expires_at,i.delivery,i.recipient,a.activated_at,COALESCE(s.status,\'active\') status FROM twc_pending_accounts p LEFT JOIN twc_account_invites i ON i.account_id=p.id LEFT JOIN twc_operational_auth a ON a.account_id=p.id LEFT JOIN twc_staff_state s ON s.account_id=p.id ORDER BY p.id')->fetchAll(PDO::FETCH_ASSOC);$adminProfile=$pdo->query('SELECT first_name,last_name,phone,updated_at FROM twc_admin_profile WHERE admin_id=1')->fetch(PDO::FETCH_ASSOC)?:[];if(isset($_SESSION['users_notice'])){$message=$_SESSION['users_notice'];unset($_SESSION['users_notice']);}}$smtpPublic=null;$smtpError=false;if(isset($act)&&in_array($act,['smtp_save','smtp_test'],true))$_GET['section']='smtp';if(($_GET['section']??null)==='smtp'){if(isset($_SESSION['smtp_outcome'])){$smtpOutcome=$_SESSION['smtp_outcome'];unset($_SESSION['smtp_outcome']);}try{$smtpPublic=smtpLoad($dir);if($smtpPublic!==null)unset($smtpPublic['password']);}catch(Throwable $ex){$smtpError=true;}}$pluginRows=[];$pluginNotice=null;$pluginStorageReady=false;$pluginSigningReady=false;if(($_GET['section']??null)==='plugins'){
+if($view==='dashboard'){$backendRole=legacyBackendRole($admin);$requestedSection=$_GET['section']??'home';if(!backendSectionAllowed($backendRole,$requestedSection,$twcRuntime)){http_response_code(403);exit('Sezione non autorizzata.');}if(isset($_SESSION['mfa_pending'])&&($_SESSION['mfa_pending']['until']??0)<time())unset($_SESSION['mfa_pending']);$adminProfile=[];$pendingAccounts=[];if(in_array($_GET['section']??null,['users','profile'],true)){$pendingAccounts=$pdo->query('SELECT p.id,p.username,p.email,p.role_id,p.created_at,i.issued_at,i.expires_at,i.delivery,i.recipient,a.activated_at,COALESCE(s.status,\'active\') status FROM twc_pending_accounts p LEFT JOIN twc_account_invites i ON i.account_id=p.id LEFT JOIN twc_operational_auth a ON a.account_id=p.id LEFT JOIN twc_staff_state s ON s.account_id=p.id ORDER BY p.id')->fetchAll(PDO::FETCH_ASSOC);$adminProfile=$pdo->query('SELECT first_name,last_name,phone,updated_at FROM twc_admin_profile WHERE admin_id=1')->fetch(PDO::FETCH_ASSOC)?:[];if(isset($_SESSION['users_notice'])){$message=$_SESSION['users_notice'];unset($_SESSION['users_notice']);}}$smtpPublic=null;$smtpError=false;if(isset($act)&&in_array($act,['smtp_save','smtp_test'],true))$_GET['section']='smtp';if(($_GET['section']??null)==='smtp'){if(isset($_SESSION['smtp_outcome'])){$smtpOutcome=$_SESSION['smtp_outcome'];unset($_SESSION['smtp_outcome']);}try{$smtpPublic=smtpLoad($dir);if($smtpPublic!==null)unset($smtpPublic['password']);}catch(Throwable $ex){$smtpError=true;}}$pluginRows=[];$pluginNotice=null;$pluginStorageReady=false;$pluginSigningReady=false;if(($_GET['section']??null)==='plugins'){
  $pluginStorageReady=is_dir($dir.'/plugins');$pluginSigningReady=is_file($dir.'/plugins-signing-public.key');
  if(isset($_SESSION['plugin_notice'])){$pluginNotice=$_SESSION['plugin_notice'];unset($_SESSION['plugin_notice']);}
  if($pluginStorageReady)try{$pluginRows=twcPluginList($dir.'/plugins');}catch(Throwable $ex){$pluginNotice='Archivio plugin non disponibile: verifica permessi e struttura.';}
