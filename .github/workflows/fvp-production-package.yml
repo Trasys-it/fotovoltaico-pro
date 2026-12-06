@@ -2,10 +2,22 @@ name: Build the FVP production release
 on:
   push:
     branches: [feature/fvp-twc-cutover]
-    paths: ['.github/workflows/fvp-production-package.yml']
+    paths:
+      - '.github/workflows/fvp-production-package.yml'
+      - 'src/**'
+      - 'public/**'
+      - 'fcc-runtime/**'
+      - 'scripts/prepare-photos.mjs'
+      - 'scripts/tps-geo-build.mjs'
+      - 'scripts/fcc-package-template.mjs'
+      - 'astro.config.mjs'
+      - 'package*.json'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: staging-homepage
+  cancel-in-progress: false
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -104,6 +116,47 @@ jobs:
           name: fvp-produzione
           path: ${{ runner.temp }}/fvp-produzione.zip
           retention-days: 3
+      - name: Build the same commit for staging
+        env:
+          PUBLIC_DEPLOY_ENV: staging
+          PUBLIC_TPS_GEO_PILOT: "true"
+        run: |
+          npm run build
+          node scripts/tps-geo-build.mjs
+          node scripts/fcc-package-template.mjs
+          grep -Fxq 'Disallow: /' dist/robots.txt
+          grep -Fq 'Dai Pannelli alle utenze' dist/blog/come-funziona-il-fotovoltaico/index.html
+          grep -Fq 'Calcola il risparmio →' dist/index.html
+          cp fcc-runtime/index.php fcc-runtime/send-proposal-v1.php dist/fcc/
+      - name: Publish and verify the staging site over FTPS
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_STAGING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
+          check_protection() {
+            for path in / /blog/ /configuratore/ /privacy/ /fcc/ /backend/; do
+              test "$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' "https://staging.fotovoltaicopro.it$path")" = 401
+            done
+          }
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 90 --user "$FTP_USERNAME:$FTP_PASSWORD")
+          upload_and_verify() {
+            local source="$1" relative="$2"
+            "${ftp[@]}" --ftp-create-dirs --upload-file "$source" "ftp://$FTP_SERVER:21/$relative"
+            "${ftp[@]}" --output "$RUNNER_TEMP/staging-readback" "ftp://$FTP_SERVER:21/$relative"
+            cmp "$source" "$RUNNER_TEMP/staging-readback"
+          }
+          check_protection
+          files=(dist/fcc/send-proposal-v1.php dist/fcc/fcc-app.inc.php dist/fcc/index.php dist/brand/fvp-logo.svg dist/favicon.svg dist/tps-avviso.js dist/robots.txt)
+          while IFS= read -r -d '' file; do files+=("$file"); done < <(find dist/_astro dist/foto dist/tps-geo dist/blog dist/privacy dist/configuratore -type f -print0)
+          for file in "${files[@]}"; do upload_and_verify "$file" "${file#dist/}"; done
+          upload_and_verify dist/index.html index.html
+          check_protection
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/staging-vetrina-version.txt"
+          upload_and_verify "$RUNNER_TEMP/staging-vetrina-version.txt" staging-vetrina-version.txt
       - name: Transfer the verified archive to the staging FTPS inbox
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
