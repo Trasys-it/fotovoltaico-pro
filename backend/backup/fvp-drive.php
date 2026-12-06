@@ -16,7 +16,7 @@ function fvpBackupDriveAction(PDO $pdo, string $dir, array $admin, string $actio
     $success = false;
     $notice = 'Autenticazione amministratore non riuscita.';
     if ($step !== null) {
-        $statement = $pdo->prepare('UPDATE fvp_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');
+        $statement = $pdo->prepare('UPDATE twc_admin SET last_step=? WHERE id=1 AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');
         $statement->execute([$step, $step, $admin['password_hash'], $admin['totp_cipher']]);
         if ($statement->rowCount() === 1) {
             try {

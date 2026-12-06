@@ -1,14 +1,14 @@
 <?php
 declare(strict_types=1);
 function operationalSchema(PDO $pdo):void{
- $pdo->exec("CREATE TABLE IF NOT EXISTS fvp_operational_auth (account_id BIGINT UNSIGNED PRIMARY KEY,password_hash VARCHAR(255) NOT NULL,totp_cipher TEXT NOT NULL,last_step BIGINT NOT NULL,recovery_hash VARCHAR(255) NOT NULL,activated_at DATETIME NOT NULL,FOREIGN KEY(account_id) REFERENCES fvp_pending_accounts(id) ON DELETE CASCADE) ENGINE=InnoDB");
+ $pdo->exec("CREATE TABLE IF NOT EXISTS twc_operational_auth (account_id BIGINT UNSIGNED PRIMARY KEY,password_hash VARCHAR(255) NOT NULL,totp_cipher TEXT NOT NULL,last_step BIGINT NOT NULL,recovery_hash VARCHAR(255) NOT NULL,activated_at DATETIME NOT NULL,FOREIGN KEY(account_id) REFERENCES twc_pending_accounts(id) ON DELETE CASCADE) ENGINE=InnoDB");
 }
 function invitationLookup(PDO $pdo,string $hash,bool $lock=false):?array{
- $q=$pdo->prepare("SELECT p.id,p.username,p.email,p.role_id FROM fvp_pending_accounts p JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id WHERE COALESCE(s.status,'active')='active' AND i.token_hash=? AND i.delivery='accepted' AND i.expires_at>UTC_TIMESTAMP() AND a.account_id IS NULL".($lock?' FOR UPDATE':''));
+ $q=$pdo->prepare("SELECT p.id,p.username,p.email,p.role_id FROM twc_pending_accounts p JOIN twc_account_invites i ON i.account_id=p.id LEFT JOIN twc_operational_auth a ON a.account_id=p.id LEFT JOIN twc_staff_state s ON s.account_id=p.id WHERE COALESCE(s.status,'active')='active' AND i.token_hash=? AND i.delivery='accepted' AND i.expires_at>UTC_TIMESTAMP() AND a.account_id IS NULL".($lock?' FOR UPDATE':''));
  $q->execute([$hash]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
 }
 function operationalFind(PDO $pdo,int $id):?array{
- $q=$pdo->prepare("SELECT p.id,p.username,p.email,p.role_id,a.password_hash,a.totp_cipher,a.last_step,a.recovery_hash,COALESCE(s.status,'active') status,COALESCE(s.generation,0) generation FROM fvp_pending_accounts p JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id WHERE p.id=?");$q->execute([$id]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
+ $q=$pdo->prepare("SELECT p.id,p.username,p.email,p.role_id,a.password_hash,a.totp_cipher,a.last_step,a.recovery_hash,COALESCE(s.status,'active') status,COALESCE(s.generation,0) generation FROM twc_pending_accounts p JOIN twc_operational_auth a ON a.account_id=p.id LEFT JOIN twc_staff_state s ON s.account_id=p.id WHERE p.id=?");$q->execute([$id]);return $q->fetch(PDO::FETCH_ASSOC)?:null;
 }
 function operationalFingerprint(array $a):string{return hash('sha256',json_encode([$a['id'],$a['username'],$a['email'],$a['role_id'],$a['password_hash'],$a['totp_cipher'],$a['recovery_hash'],(int)($a['generation']??0)],JSON_THROW_ON_ERROR));}
 function operationalSessionValid(array $a,array $s):bool{return staffEnabled($a)&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))&&is_string($s['operational_fingerprint']??null)&&hash_equals(operationalFingerprint($a),$s['operational_fingerprint']);}
@@ -23,7 +23,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   if(!$a){$message='Invito non valido, revocato, gia utilizzato o scaduto. Richiedi un nuovo invito.';require __DIR__.'/activation-error.php';exit;}
   // Render directly: a cross-site email navigation can lose Strict cookies on redirects.
   // Only a valid invitation may switch an existing authenticated session.
-  if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);}
+  if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM twc_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);}
   $reset();
   $pending=['hash'=>$hash,'until'=>time()+600,'secret'=>bin2hex(random_bytes(20))];
   $_SESSION['activation']=$pending;$message='';
@@ -48,7 +48,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
    if($act==='staff_revoke_self'){
     limitAttempt($dir);$pw=$_POST['current_password']??null;$otp=$_POST['otp']??null;
     $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
-    $done=false;if($step!==null){$pdo->beginTransaction();try{$q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);if($q->rowCount()!==1)throw new RuntimeException('authentication');$q=$pdo->prepare('DELETE FROM fvp_staff_sessions WHERE account_id=? AND id<>?');$q->execute([$a['id'],$_SESSION['staff_session']]);$pdo->commit();$done=true;}catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();}}
+    $done=false;if($step!==null){$pdo->beginTransaction();try{$q=$pdo->prepare('UPDATE twc_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);if($q->rowCount()!==1)throw new RuntimeException('authentication');$q=$pdo->prepare('DELETE FROM twc_staff_sessions WHERE account_id=? AND id<>?');$q->execute([$a['id'],$_SESSION['staff_session']]);$pdo->commit();$done=true;}catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();}}
     if(!$done)$_SESSION['auth_error']=true;$_SESSION['op_notice']=$done?'Altre sessioni revocate.':'Autenticazione errata.';auditEvent($pdo,'staff_self_revoke',$done?'success':'failure');header('Location: ./?section=profile',true,303);exit;
    }
    if($act==='operational_nickname'){
@@ -64,7 +64,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
       $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
       $notice='Autenticazione errata.';$_SESSION['auth_error']=true;
       if($step!==null){
-       $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
+       $q=$pdo->prepare('UPDATE twc_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
        if($q->rowCount()===1){$_SESSION['op_mfa']=['secret'=>bin2hex(random_bytes(20)),'until'=>time()+600,'fingerprint'=>operationalFingerprint($a)];unset($_SESSION['auth_error']);$notice='Scansiona il nuovo QR Code. Il vecchio Authenticator resta valido fino alla conferma.';}
       }
      }else{
@@ -73,7 +73,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
       if(is_array($pending)&&$pending['until']>=time()&&hash_equals(operationalFingerprint($a),$pending['fingerprint'])&&is_string($otp)){
        $step=otpStep(hex2bin($pending['secret']),$otp);
        if($step!==null){
-        $q=$pdo->prepare('UPDATE fvp_operational_auth SET totp_cipher=?,last_step=? WHERE account_id=? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([seal(hex2bin($pending['secret']),keyRead($dir)),$step,$a['id'],$a['password_hash'],$a['totp_cipher']]);
+        $q=$pdo->prepare('UPDATE twc_operational_auth SET totp_cipher=?,last_step=? WHERE account_id=? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([seal(hex2bin($pending['secret']),keyRead($dir)),$step,$a['id'],$a['password_hash'],$a['totp_cipher']]);
         if($q->rowCount()===1){auditEvent($pdo,'operational_mfa_change','success');$reset();$_SESSION['profile_notice']=true;$safe();}
        }
       }else{unset($_SESSION['op_mfa']);}
@@ -84,7 +84,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
    if($act==='operational_password'){
     limitAttempt($dir);$pw=$_POST['current_password']??null;$new=$_POST['new_password']??null;$otp=$_POST['otp']??null;
     $step=is_string($pw)&&strlen($pw)<=256&&is_string($new)&&strlen($new)<=256&&mb_strlen($new)>=15&&$new===($_POST['confirm_password']??null)&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
-    if($step!==null){$q=$pdo->prepare('UPDATE fvp_operational_auth SET password_hash=?,last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([password_hash($new,PASSWORD_ARGON2ID),$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);if($q->rowCount()===1){auditEvent($pdo,'operational_password','success');$reset();$_SESSION['profile_notice']=true;$safe();}}
+    if($step!==null){$q=$pdo->prepare('UPDATE twc_operational_auth SET password_hash=?,last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([password_hash($new,PASSWORD_ARGON2ID),$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);if($q->rowCount()===1){auditEvent($pdo,'operational_password','success');$reset();$_SESSION['profile_notice']=true;$safe();}}
     auditEvent($pdo,'operational_password','failure');$_SESSION['auth_error']=true;$_SESSION['op_notice']='Autenticazione errata.';header('Location: ./?section=profile',true,303);exit;
    }
    $reset();$safe();
@@ -93,9 +93,9 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   if(!is_string($section)||!in_array($section,['home','posts','pages','media','seo','analytics','ai','commerce','profile','users'],true)||!operationalSectionAllowed($a['role_id'],$section)){http_response_code(403);exit('Sezione non autorizzata.');}
   if($editorReady&&in_array($section,['posts','pages','media'],true)){require_once __DIR__.'/content/editor-http.php';contentEditorPage($pdo,$dir,$a,$section);}
   if(isset($_SESSION['op_mfa'])&&($_SESSION['op_mfa']['until']??0)<time())unset($_SESSION['op_mfa']);
-  $staffRows=[];$staffReady=false;if($section==='users'&&($staffReady=staffAvailable($pdo)))$staffRows=$pdo->query("SELECT p.id,p.username,p.email,p.role_id,a.activated_at,i.delivery,i.expires_at,COALESCE(s.status,'active') status,COALESCE(f.first_name,'') first_name,COALESCE(f.last_name,'') last_name,COALESCE(n.nickname,'') nickname FROM fvp_pending_accounts p LEFT JOIN fvp_operational_auth a ON a.account_id=p.id LEFT JOIN fvp_account_invites i ON i.account_id=p.id LEFT JOIN fvp_staff_state s ON s.account_id=p.id LEFT JOIN fvp_staff_profiles f ON f.account_id=p.id LEFT JOIN fvp_user_nicknames n ON n.identity_type='operational' AND n.identity_id=p.id WHERE p.role_id<>'operational_admin' ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
+  $staffRows=[];$staffReady=false;if($section==='users'&&($staffReady=staffAvailable($pdo)))$staffRows=$pdo->query("SELECT p.id,p.username,p.email,p.role_id,a.activated_at,i.delivery,i.expires_at,COALESCE(s.status,'active') status,COALESCE(f.first_name,'') first_name,COALESCE(f.last_name,'') last_name,COALESCE(n.nickname,'') nickname FROM twc_pending_accounts p LEFT JOIN twc_operational_auth a ON a.account_id=p.id LEFT JOIN twc_account_invites i ON i.account_id=p.id LEFT JOIN twc_staff_state s ON s.account_id=p.id LEFT JOIN twc_staff_profiles f ON f.account_id=p.id LEFT JOIN twc_user_nicknames n ON n.identity_type='operational' AND n.identity_id=p.id WHERE p.role_id<>'operational_admin' ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
   $ownSessions=$section==='profile'?staffSessionList($pdo,$a):[];$staffHistory=[];$targetSessions=[];$revokeHistory=[];
-  if($section==='users'&&$staffReady){$id=filter_var($_GET['manage']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if($id){$target=operationalFind($pdo,$id);if($target&&ordinaryRole($target['role_id']))$targetSessions=staffSessionList($pdo,$target);$q=$pdo->prepare('SELECT h.*,p.username actor_name FROM fvp_staff_history h JOIN fvp_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$staffHistory=$q->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT h.changed_at,p.username actor_name FROM fvp_staff_session_audit h JOIN fvp_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$revokeHistory=$q->fetchAll(PDO::FETCH_ASSOC);}}
+  if($section==='users'&&$staffReady){$id=filter_var($_GET['manage']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if($id){$target=operationalFind($pdo,$id);if($target&&ordinaryRole($target['role_id']))$targetSessions=staffSessionList($pdo,$target);$q=$pdo->prepare('SELECT h.*,p.username actor_name FROM twc_staff_history h JOIN twc_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$staffHistory=$q->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT h.changed_at,p.username actor_name FROM twc_staff_session_audit h JOIN twc_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$revokeHistory=$q->fetchAll(PDO::FETCH_ASSOC);}}
   $a['nickname']=nicknameRead($pdo,'operational',(int)$a['id']);require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
@@ -119,10 +119,10 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
    }elseif($act==='activation_commit'&&isset($pending['key'])&&($pending['downloaded']??false)&&($_POST['saved']??null)==='yes'){
     $pdo->beginTransaction();
     try{
-     $q=$pdo->prepare('SELECT id FROM fvp_pending_accounts WHERE id=? FOR UPDATE');$q->execute([$a['id']]);
+     $q=$pdo->prepare('SELECT id FROM twc_pending_accounts WHERE id=? FOR UPDATE');$q->execute([$a['id']]);
      if(!invitationLookup($pdo,$pending['hash'],true))throw new RuntimeException('invite expired');
-     $q=$pdo->prepare('INSERT INTO fvp_operational_auth (account_id,password_hash,totp_cipher,last_step,recovery_hash,activated_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())');$q->execute([$a['id'],$pending['password_hash'],seal(hex2bin($pending['secret']),keyRead($dir)),$pending['step'],password_hash($pending['key'],PASSWORD_ARGON2ID)]);
-     $q=$pdo->prepare('DELETE FROM fvp_account_invites WHERE account_id=?');$q->execute([$a['id']]);$pdo->commit();
+     $q=$pdo->prepare('INSERT INTO twc_operational_auth (account_id,password_hash,totp_cipher,last_step,recovery_hash,activated_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())');$q->execute([$a['id'],$pending['password_hash'],seal(hex2bin($pending['secret']),keyRead($dir)),$pending['step'],password_hash($pending['key'],PASSWORD_ARGON2ID)]);
+     $q=$pdo->prepare('DELETE FROM twc_account_invites WHERE account_id=?');$q->execute([$a['id']]);$pdo->commit();
     }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
     auditEvent($pdo,'operational_activation','success');$reset();$_SESSION['profile_notice']=true;$safe();
    }else{$message='Completa i passaggi richiesti.';}
@@ -131,12 +131,12 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  }
  if($method==='POST'&&$act==='login'&&is_string($_POST['username']??null)&&!hash_equals($admin['username'],$_POST['username'])){
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){http_response_code(403);exit;}
-  $q=$pdo->prepare('SELECT id FROM fvp_pending_accounts WHERE BINARY username=BINARY ?');$q->execute([$_POST['username']]);$id=$q->fetchColumn();$a=$id?operationalFind($pdo,(int)$id):null;
+  $q=$pdo->prepare('SELECT id FROM twc_pending_accounts WHERE BINARY username=BINARY ?');$q->execute([$_POST['username']]);$id=$q->fetchColumn();$a=$id?operationalFind($pdo,(int)$id):null;
   if(!$a)return;
   limitAttempt($dir);$pw=$_POST['password']??null;$otp=$_POST['otp']??null;
   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
   if($step!==null&&staffEnabled($a)&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))){
-   $q=$pdo->prepare('UPDATE fvp_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
+   $q=$pdo->prepare('UPDATE twc_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
    if($q->rowCount()===1){$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);$_SESSION['staff_session']=staffSessionRegister($pdo,$a);auditEvent($pdo,'operational_login','success');$safe();}
   }
   auditEvent($pdo,'operational_login','failure');$_SESSION['auth_error']=true;$_SESSION['activation_error']='Autenticazione errata.';$safe();

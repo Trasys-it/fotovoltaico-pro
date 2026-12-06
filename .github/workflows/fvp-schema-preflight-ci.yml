@@ -1,7 +1,7 @@
 name: FVP schema preflight on synthetic MySQL
 on:
   push:
-    branches: [feature/fvp-schema-preflight]
+    branches: [feature/fvp-schema-preflight, feature/fvp-twc-cutover]
 permissions:
   contents: read
 jobs:
@@ -66,3 +66,13 @@ jobs:
           fixture_php backend/tools/fvp-schema-preflight.php --compare-data > "$RUNNER_TEMP/different.json" || rc=$?
           test "$rc" = 2
           jq -e '.pairs[0].same_data == false and .pairs[0].target_rows == 2' "$RUNNER_TEMP/different.json"
+      - name: Verify the FVP backend against TPS tables
+        run: |
+          find backend -name '*.php' -print0 | xargs -0 -n1 php -l
+          php tests/rbac.php
+          php tests/operational-auth.php
+          php tests/fcc-access.php
+          php tests/fcc-environments.php
+          php tests/staff-management.php
+          FVP_TEST_DB=ci_fv_stage php tests/staff-mysql.php
+          node tests/fcc.mjs
