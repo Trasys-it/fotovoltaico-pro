@@ -90,6 +90,8 @@ jobs:
           test -f "$target/backend/editor/vendor/decap-cms.js"
           grep -Fxq 'Sitemap: https://fotovoltaicopro.it/sitemap.xml' "$target/robots.txt"
           ! grep -Fxq 'Disallow: /' "$target/robots.txt"
+          grep -Fq 'Calcola il risparmio →' "$target/index.html"
+          ! grep -Fiq 'FCC Risparmio' "$target/index.html" "$target/configuratore/index.html"
           grep -Fq 'Verifica la superficie' "$target/configuratore/index.html"
           # Retain the production document root rules managed by cPanel.
           rm -f "$target/.htaccess"
@@ -114,8 +116,8 @@ jobs:
           "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-produzione.zip" "ftp://$FTP_SERVER:21/$name"
           "${ftp[@]}" --output "$RUNNER_TEMP/fvp-roundtrip.zip" "ftp://$FTP_SERVER:21/$name"
           cmp "$RUNNER_TEMP/fvp-produzione.zip" "$RUNNER_TEMP/fvp-roundtrip.zip"
-          (cd fvp-staging-package/public && zip -q -r "$RUNNER_TEMP/fvp-foto-privacy.zip" foto privacy/index.html)
-          patch="fvp-foto-privacy-$GITHUB_SHA.zip"
-          "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-foto-privacy.zip" "ftp://$FTP_SERVER:21/$patch"
+          (cd fvp-staging-package/public && zip -q -r "$RUNNER_TEMP/fvp-public-copy.zip" index.html configuratore/index.html _astro)
+          patch="fvp-public-copy-$GITHUB_SHA.zip"
+          "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-public-copy.zip" "ftp://$FTP_SERVER:21/$patch"
           "${ftp[@]}" --output "$RUNNER_TEMP/fvp-patch-roundtrip.zip" "ftp://$FTP_SERVER:21/$patch"
-          cmp "$RUNNER_TEMP/fvp-foto-privacy.zip" "$RUNNER_TEMP/fvp-patch-roundtrip.zip"
+          cmp "$RUNNER_TEMP/fvp-public-copy.zip" "$RUNNER_TEMP/fvp-patch-roundtrip.zip"
