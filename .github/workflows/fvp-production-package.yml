@@ -95,3 +95,17 @@ jobs:
           name: fvp-produzione
           path: ${{ runner.temp }}/fvp-produzione.zip
           retention-days: 3
+      - name: Transfer the verified archive to the staging FTPS inbox
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_STAGING_PASSWORD }}
+        run: |
+          set -eu
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
+          name="fvp-release-$GITHUB_SHA.zip"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 120 --user "$FTP_USERNAME:$FTP_PASSWORD")
+          "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-produzione.zip" "ftp://$FTP_SERVER:21/$name"
+          "${ftp[@]}" --output "$RUNNER_TEMP/fvp-roundtrip.zip" "ftp://$FTP_SERVER:21/$name"
+          cmp "$RUNNER_TEMP/fvp-produzione.zip" "$RUNNER_TEMP/fvp-roundtrip.zip"
