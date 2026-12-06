@@ -1,5 +1,5 @@
 ---
-const pilot = import.meta.env.PUBLIC_DEPLOY_ENV === 'staging' && import.meta.env.PUBLIC_TPS_GEO_PILOT === 'true';
+const pilot = import.meta.env.PUBLIC_TPS_GEO_PILOT === 'true';
 ---
 {pilot && <><section class="tps-geo" data-tps-geo aria-label="Misura il tetto da satellite">
   <button type="button" data-geo-start aria-describedby="geo-surface-description">Verifica la superficie</button>
