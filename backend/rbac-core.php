@@ -33,6 +33,7 @@ function operationalSectionAllowed(string $role,string $section):bool{
  return false;
 }
 function backendActionPermission(string $action):?string{return [
+ 'backup_drive_save'=>'backup.manage','backup_drive_connect'=>'backup.manage',
  'plugin_prepare'=>'plugins.manage','plugin_install'=>'plugins.manage','plugin_remove'=>'plugins.manage','logout'=>'profile.self','invite_save'=>'users.operational.provision','invite_send'=>'users.operational.provision','invite_save_send'=>'users.operational.provision','invite_revoke'=>'users.operational.provision','operational_provision'=>'users.operational.provision','admin_profile_save'=>'users.technical.manage','change_password'=>'profile.self','change_email'=>'profile.self','mfa_begin'=>'profile.self','mfa_finish'=>'profile.self','mfa_cancel'=>'profile.self','smtp_save'=>'smtp.manage','smtp_test'=>'smtp.manage','revoke_others'=>'security.manage','tps_security_keys'=>'security.manage','tps_security_activate'=>'security.manage','tps_security_disable'=>'security.manage','fcc_password_save'=>'security.manage','fcc_catalog_import'=>'security.manage'
  ][$action]??null;}
 // Transitional identity adapter: only the existing verified singleton may enter the legacy dashboard.

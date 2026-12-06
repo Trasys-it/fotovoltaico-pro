@@ -12,6 +12,7 @@ if (($_SERVER['HTTP_HOST']??'') !== 'staging.fotovoltaicopro.it' || empty($_SERV
 $dir='/home/tksitaly/fotovoltaicopro-private/staging';
 require __DIR__.'/i18n.php';
 header('Content-Language: '.webCoreLanguage());
+require_once __DIR__.'/site-config.php';
 require __DIR__.'/smtp-core.php';
 require_once __DIR__.'/fcc-access-core.php';
 require_once __DIR__.'/fcc-catalog.php';
@@ -125,10 +126,15 @@ try{
   if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))throw new RuntimeException('csrf');
   $act=$_POST['action']??'';
   if($act==='logout'){if(isset($_SESSION['registry_id'])){$q=$pdo->prepare('DELETE FROM fvp_security_sessions WHERE id=?');$q->execute([$_SESSION['registry_id']]);auditEvent($pdo,'logout','success');}$_SESSION=[];session_regenerate_id(true);header('Location: ./',true,303);exit;}
-  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','plugin_prepare','plugin_install','plugin_remove','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke','tps_security_keys','tps_security_activate','tps_security_disable','fcc_password_save','fcc_catalog_import'],true))throw new RuntimeException('action');
+  if(!in_array($act,['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','plugin_prepare','plugin_install','plugin_remove','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke','tps_security_keys','tps_security_activate','tps_security_disable','fcc_password_save','fcc_catalog_import','backup_drive_save','backup_drive_connect'],true))throw new RuntimeException('action');
   if($view==='dashboard'){
    $permission=is_string($act)?backendActionPermission($act):null;
    if($permission===null||!roleAllows(legacyBackendRole($admin),$permission)){auditEvent($pdo,'authorization_denied','failure');http_response_code(403);exit('Operazione non autorizzata.');}
+  }
+  if(in_array($act,['backup_drive_save','backup_drive_connect'],true)){
+   if($view!=='dashboard'||!$admin||!roleAllows(legacyBackendRole($admin),'backup.manage')){http_response_code(403);exit;}
+   require __DIR__.'/backup/fvp-drive.php';
+   fvpBackupDriveAction($pdo,$dir,$admin,$act);
   }
   if($act==='fcc_catalog_import'){
    if($view!=='dashboard'||!$admin||!roleAllows(legacyBackendRole($admin),'security.manage')){http_response_code(403);exit;}

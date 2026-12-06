@@ -23,3 +23,7 @@ L'inventario complessivo rileva 96 file identici, 23 differenti e 37 mancanti. I
 ## Candidato FTPS per il collaudo
 
 La pipeline `tps-editor-check.yml` assembla anche il branch di adozione, verifica manifest, commit, file protetti e impronte interne dei tre plugin, poi esegue il preflight FTPS dello staging in sola lettura. Il pacchetto è un overlay per collaudo. Il rilascio del backend in produzione richiede un pacchetto compatibile con le identità e le configurazioni di produzione, oltre alla prova documentata di backup e ripristino.
+
+## Collegamento Google Drive dal pannello Backup
+
+Il branch espone la configurazione OAuth del Core attraverso il pannello tecnico Fotovoltaico Pro. L'adattatore usa le impostazioni cifrate esistenti, verifica permessi, CSRF, password e Authenticator e riutilizza il callback ufficiale. Il comando di backup resta da integrare dopo aver verificato la copertura delle tabelle legacy `fvp_` e del relativo ripristino. Il rilascio del pannello su staging va effettuato con i file del ramo di adozione.
