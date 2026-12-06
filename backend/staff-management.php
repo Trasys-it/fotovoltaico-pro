@@ -17,8 +17,11 @@ function staffSchema(PDO $pdo):void{
    if(!$exists)$pdo->exec("ALTER TABLE twc_pending_accounts ADD COLUMN operational_singleton TINYINT GENERATED ALWAYS AS (CASE WHEN role_id='operational_admin' THEN 1 ELSE NULL END) STORED, ADD UNIQUE KEY fvp_one_operational (operational_singleton)");
    else $pdo->exec("ALTER TABLE twc_pending_accounts ADD UNIQUE KEY fvp_one_operational (operational_singleton)");
   }
-  $q=$pdo->query("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='twc_pending_accounts' AND CONSTRAINT_NAME='fvp_pending_operational'");$exists=(int)$q->fetchColumn()>0;$q->closeCursor();
-  if($exists)$pdo->exec("ALTER TABLE twc_pending_accounts DROP CHECK fvp_pending_operational");
+  $q=$pdo->query("SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='twc_pending_accounts' AND CONSTRAINT_TYPE='CHECK' AND CONSTRAINT_NAME IN ('twc_pending_operational','fvp_pending_operational')");
+  $checks=$q->fetchAll(PDO::FETCH_COLUMN);$q->closeCursor();
+  foreach($checks as $check){
+   if(in_array($check,['twc_pending_operational','fvp_pending_operational'],true))$pdo->exec('ALTER TABLE twc_pending_accounts DROP CHECK '.$check);
+  }
   $q=$pdo->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='twc_pending_accounts' AND INDEX_NAME='role_id' AND NON_UNIQUE=0");$exists=(int)$q->fetchColumn()>0;$q->closeCursor();
   if($exists)$pdo->exec("ALTER TABLE twc_pending_accounts DROP INDEX role_id");
  }finally{$q=$pdo->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$lock]);$q->closeCursor();}
