@@ -1,6 +1,6 @@
 ---
 title: "Come funziona il fotovoltaico"
-description: "I moduli trasformano la luce solare in corrente continua. L’inverter la converte in corrente alternata, utilizzabile dalle utenze aziendali."
+description: "I pannelli solari trasformano la luce solare in corrente continua. L’inverter la converte in corrente alternata, utilizzabile dalle utenze aziendali."
 published: 2026-12-04
 author: Redazione Fotovoltaico Pro
 draft: false
@@ -8,11 +8,11 @@ draft: false
 
 ![Fotografia illustrativa — Come funziona il fotovoltaico](/foto/moduli-fotovoltaici.webp)
 
-I moduli trasformano la luce solare in corrente continua. L’inverter la converte in corrente alternata, utilizzabile dalle utenze aziendali.
+I pannelli solari trasformano la luce solare in corrente continua. L’inverter la converte in corrente alternata, utilizzabile dalle utenze aziendali.
 
-## Dai moduli alle utenze
+## Dai Pannelli alle utenze
 
-I moduli trasformano la luce in corrente continua. L'inverter la converte in corrente alternata utilizzabile dai carichi aziendali. Quadri, protezioni e misure completano il sistema.
+I pannelli solari trasformano la luce in corrente continua. L'inverter la converte in corrente alternata utilizzabile dai carichi aziendali. Quadri, protezioni e misure completano il sistema.
 
 ## Produzione e consumo
 
