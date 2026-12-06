@@ -1,5 +1,8 @@
 import hashlib, json, pathlib, re, sys, zipfile
-archive, target = sys.argv[1:]
+archive, target, *candidate = sys.argv[1:]
+assert len(candidate) <= 1
+commit = candidate[0] if candidate else 'a316501ae880dd11d783d3815b34f39c87c7737a'
+assert re.fullmatch(r'[0-9a-f]{40}', commit)
 root = pathlib.Path(target)
 with zipfile.ZipFile(archive) as z:
     names = [x.filename for x in z.infolist() if not x.is_dir()]
@@ -10,7 +13,7 @@ with zipfile.ZipFile(archive) as z:
         assert n.startswith('public/') or n in ('manifest.json','content-seed.json')
     m = json.loads(z.read('manifest.json'))
     assert m['kind'] == 'staging-overlay-only'
-    assert m['commit'] == 'a316501ae880dd11d783d3815b34f39c87c7737a'
+    assert m['commit'] == commit
     assert set(names) == {'manifest.json'} | {x['path'] for x in m['files']}
     for x in m['files']:
         data = z.read(x['path'])
@@ -21,5 +24,17 @@ with zipfile.ZipFile(archive) as z:
     assert 'public/backend/index.php' not in names
     assert 'public/fcc/.htaccess' in names
     assert 'public/backend/content/.htaccess' in names
+    if candidate:
+        assert 'public/backend/image-variants.php' in names
+        assert 'public/backend/plugin-runtime.php' in names
+        for plugin in ('tps-image-optimizer', 'tps-newsletter-social', 'tps-seo-manager'):
+            base = f'public/backend/plugins/{plugin}/'
+            assert 'Require all denied' in z.read(base + '.htaccess').decode()
+            manifest = base + '.twc-files.json'
+            files = json.loads(z.read(manifest))['files']
+            assert 'twc-plugin.json' in files
+            assert set(files) == {n[len(base):] for n in names if n.startswith(base) and n != manifest}
+            for path, digest in files.items():
+                assert hashlib.sha256(z.read(base + path)).hexdigest() == digest
     z.extractall(root)
 print('Overlay checksum and manifest verified')

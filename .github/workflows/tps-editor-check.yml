@@ -1,10 +1,17 @@
-name: TPS Editor and content seed check
+name: Build and verify TPS staging candidate
 on:
   push:
-    branches: [feature/fvp-tps-public-20261204]
+    branches: [feature/fvp-tps-public-20261204, feature/fvp-tps-core-adoption]
     paths:
       - '.github/workflows/tps-editor-check.yml'
       - 'backend/content/**'
+      - 'backend/editor/**'
+      - 'backend/image-variants.php'
+      - 'backend/plugin-runtime.php'
+      - 'tps/plugins/**'
+      - 'scripts/plugin-files-manifest.py'
+      - 'scripts/install-fvp-overlay.sh'
+      - 'scripts/verify-fvp-overlay.py'
       - 'backend/content-schemas/**'
       - 'backend/operational-*.php'
       - 'scripts/content-export-md.mjs'
@@ -17,9 +24,13 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, mbstring, pdo_mysql
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -71,7 +82,21 @@ jobs:
           cp -a "$RUNNER_TEMP/decap/." backend/editor/vendor/
           node scripts/package-fvp-staging.mjs
           find fvp-staging-package/public -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Verify the exact adoption candidate
+        if: github.ref == 'refs/heads/feature/fvp-tps-core-adoption'
+        run: |
+          # Use the same archive layout as the Actions artifact.
+          (cd fvp-staging-package && zip -q -r "$RUNNER_TEMP/staging-overlay.zip" .)
+          python3 scripts/verify-fvp-overlay.py "$RUNNER_TEMP/staging-overlay.zip" "$RUNNER_TEMP/overlay" "$GITHUB_SHA"
+      - name: Read-only staging FTPS preflight
+        if: github.ref == 'refs/heads/feature/fvp-tps-core-adoption'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_STAGING_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_STAGING_PASSWORD }}
+        run: bash scripts/install-fvp-overlay.sh "$RUNNER_TEMP/overlay" --check-only
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: fvp-staging-overlay
           path: fvp-staging-package/

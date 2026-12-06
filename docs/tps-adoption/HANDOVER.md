@@ -19,3 +19,7 @@ L'inventario complessivo rileva 96 file identici, 23 differenti e 37 mancanti. I
 - La migrazione di utenti, sessioni, chiavi MFA e tabelle `fvp_` richiede un backup persistente, un ripristino di prova e verifica dello strumento identità su un ambiente isolato. L'ingresso legacy continua a gestire l'accesso FCC.
 - Prima della pubblicazione occorre collegare l'intero pannello al runtime ufficiale, preservando ruoli e permessi, integrare impostazioni Newsletter, SEO e modelli Photo locali, verificare import e pubblicazione Editor e collaudare TPS Release con FTPS. Nessun cron, invio, indicizzazione, migrazione o deploy è stato avviato.
 - Riferimenti storici: [checkpoint precedente](../HANDOVER-FVP-WOW-K-2026-12-06.md) e [registro di adozione](DEVELOPMENT-LOG.md).
+
+## Candidato FTPS per il collaudo
+
+La pipeline `tps-editor-check.yml` assembla anche il branch di adozione, verifica manifest, commit, file protetti e impronte interne dei tre plugin, poi esegue il preflight FTPS dello staging in sola lettura. Il pacchetto è un overlay per collaudo. Il rilascio del backend in produzione richiede un pacchetto compatibile con le identità e le configurazioni di produzione, oltre alla prova documentata di backup e ripristino.
