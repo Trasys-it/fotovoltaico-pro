@@ -85,6 +85,7 @@ jobs:
             $site["environments"]["production"]["enabled"] = true;
             file_put_contents("fvp-staging-package/public/backend/site.php", "<?php return ".var_export($site,true).";");
           '
+          ! grep -qiE 'Scopri il configuratore FCC|FCC propone' "$target"/blog/*/index.html
           test -f "$target/backend/index.php"
           test -f "$target/backend/plugins/tps-security/.htaccess"
           test -f "$target/backend/editor/vendor/decap-cms.js"
