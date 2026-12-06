@@ -165,3 +165,86 @@ jobs:
           "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-site-copy.zip" "ftp://$FTP_SERVER:21/$patch"
           "${ftp[@]}" --output "$RUNNER_TEMP/fvp-patch-roundtrip.zip" "ftp://$FTP_SERVER:21/$patch"
           cmp "$RUNNER_TEMP/fvp-site-copy.zip" "$RUNNER_TEMP/fvp-patch-roundtrip.zip"
+
+  publish-seo:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish verified SEO pages to Fotovoltaico Pro production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Fetch the verified production artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16011851195/zip" > "$RUNNER_TEMP/seo-artifact.zip"
+          echo "a7dc6a873a07c79c7ce9fedce6ce1f98753300452abf6974f861faea31ef4127  $RUNNER_TEMP/seo-artifact.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/seo-artifact.zip" -d "$RUNNER_TEMP/seo-artifact"
+          unzip -q "$RUNNER_TEMP/seo-artifact/fvp-produzione.zip" -d "$RUNNER_TEMP/seo-public"
+      - name: Update the calculator and editorial pages
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test "$FTP_USERNAME" = deploy-production@fotovoltaicopro.it
+          test -n "$FTP_PASSWORD"
+          cd "$RUNNER_TEMP/seo-public"
+          backup="$RUNNER_TEMP/seo-backup"
+          mkdir -m 700 "$backup"
+          base="ftp://$FTP_SERVER:21/"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 15 --max-time 45 --user "$FTP_USERNAME:$FTP_PASSWORD")
+          pages=(
+            blog/ambiente-e-decarbonizzazione/index.html
+            blog/analisi-economica/index.html
+            blog/carbon-footprint-esg/index.html
+            blog/incentivi-e-investimenti/index.html
+            blog/risparmio-e-autoconsumo/index.html
+            blog/scegliere-impianto/index.html
+            blog/index.html
+            configuratore/index.html
+          )
+          touched=()
+          rollback() {
+            local rc=$? page
+            if (( rc == 0 )); then return; fi
+            for page in "${touched[@]}"; do
+              "${ftp[@]}" --upload-file "$backup/$page" "$base$page" ||
+                echo "::error::Could not restore $page"
+            done
+          }
+          trap rollback EXIT
+          for page in "${pages[@]}"; do
+            test -s "$page"
+            mkdir -p "$backup/$(dirname "$page")"
+            "${ftp[@]}" --output "$backup/$page" "$base$page"
+          done
+          grep -Fq 'Come leggere la stima del risparmio' configuratore/index.html
+          while IFS= read -r -d '' asset; do
+            if "${ftp[@]}" --output "$backup/readback" "$base$asset"; then
+              cmp "$asset" "$backup/readback"
+            else
+              test "$?" -eq 78
+              "${ftp[@]}" --ftp-create-dirs --upload-file "$asset" "$base$asset"
+              "${ftp[@]}" --output "$backup/readback" "$base$asset"
+              cmp "$asset" "$backup/readback"
+            fi
+          done < <(find _astro -type f -print0)
+          for page in "${pages[@]}"; do
+            if cmp -s "$page" "$backup/$page"; then continue; fi
+            touched+=("$page")
+            "${ftp[@]}" --upload-file "$page" "$base$page"
+            "${ftp[@]}" --output "$backup/readback" "$base$page"
+            cmp "$page" "$backup/readback"
+          done
+          for page in "${pages[@]}"; do
+            curl -fsS --max-time 30 --output "$backup/http" "https://fotovoltaicopro.it/${page%index.html}?seo=$GITHUB_RUN_ID"
+            if [[ "$page" == configuratore/index.html ]]; then
+              grep -Fq 'Come leggere la stima del risparmio' "$backup/http"
+            fi
+          done
+          printf 'Verified %s production URLs.\n' "${#pages[@]}"
