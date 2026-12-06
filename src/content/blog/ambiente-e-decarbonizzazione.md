@@ -12,7 +12,7 @@ Il sole è una risorsa gratuita; impianti e manutenzione hanno un costo. Il foto
 
 ## Energia e ciclo di vita
 
-Il sole è una risorsa rinnovabile; i moduli, l'inverter, il montaggio e la manutenzione comportano costi e impatti. Una valutazione ambientale considera anche materiali, trasporto e fine vita.
+Il sole è una risorsa rinnovabile; i pannelli solari, l'inverter, il montaggio e la manutenzione comportano costi e impatti. Una valutazione ambientale considera anche materiali, trasporto e fine vita.
 
 ## Misurare i risultati
 
