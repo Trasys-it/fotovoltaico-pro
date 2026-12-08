@@ -13,6 +13,20 @@ function operationalFind(PDO $pdo,int $id):?array{
 function operationalFingerprint(array $a):string{return hash('sha256',json_encode([$a['id'],$a['username'],$a['email'],$a['role_id'],$a['password_hash'],$a['totp_cipher'],$a['recovery_hash'],(int)($a['generation']??0)],JSON_THROW_ON_ERROR));}
 function operationalSessionValid(array $a,array $s):bool{return staffEnabled($a)&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))&&is_string($s['operational_fingerprint']??null)&&hash_equals(operationalFingerprint($a),$s['operational_fingerprint']);}
 function activationFormStart():void{echo '<form method="post" action="./"><input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">';}
+// Use the same registered operational panels and role checks as TPS Core.
+function fvpOperationalRuntime(PDO $pdo,string $dir):?TwcRuntime{
+ require_once __DIR__.'/plugin-runtime.php';
+ try{
+  $runtime=new TwcRuntime($dir,__DIR__.'/plugins',$pdo,(string)webCoreSiteDefinition()['version'],TWC_CORE_ACTIONS);
+  foreach($runtime->boot() as $id=>$issue)error_log('TPS plugin operativo '.$id.': '.$issue);
+  return $runtime;
+ }catch(Throwable $e){error_log('TPS runtime operativo '.get_class($e));return null;}
+}
+function fvpOperationalUser(array $account):array{
+ $role=(string)$account['role_id'];
+ return ['id'=>(int)$account['id'],'username'=>(string)$account['username'],'role'=>$role,
+  'csrf'=>(string)$_SESSION['csrf'],'can'=>static fn(string $permission):bool=>roleAllows($role,$permission)];
+}
 function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  $method=$_SERVER['REQUEST_METHOD']??'GET';$act=$_POST['action']??null;
  $safe=function():void{header('Location: ./',true,303);exit;};
@@ -42,6 +56,28 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
    http_response_code(400);exit;
   }
 
+  if($method==='POST'&&is_string($act)&&str_starts_with($act,'p_seo_')){
+   $section=$_POST['section']??'seo';
+   if($section!=='seo'||!operationalSectionAllowed($a['role_id'],'seo')||
+      !is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])){
+    http_response_code(403);exit('Operazione non autorizzata.');
+   }
+   $runtime=fvpOperationalRuntime($pdo,$dir);
+   $action=$runtime?->opActions[$act]??null;
+   $user=fvpOperationalUser($a);
+   if(!$action||$action['plugin']!=='tps-seo-manager'||!array_filter($action['permissions'],$user['can'])){
+    http_response_code(403);exit('Operazione non disponibile.');
+   }
+   try{
+    $result=(array)$runtime->run($action['plugin'],$action['handler'],$_POST,$_FILES,$user);
+    $_SESSION['op_plugin_notice']=(string)($result['notice']??'Operazione completata.');
+    auditEvent($pdo,$act,'success');
+   }catch(Throwable $e){
+    $_SESSION['op_plugin_notice']='Operazione non riuscita.';
+    auditEvent($pdo,$act,'failure');
+   }
+   header('Location: ./?section=seo&tab=parole',true,303);exit;
+  }
   if($method==='POST'){
    if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])||!in_array($act,['logout','operational_password','operational_mfa_begin','operational_mfa_finish','operational_mfa_cancel','operational_nickname','staff_create','staff_resend','staff_state','staff_revoke','staff_revoke_self','staff_edit','staff_delete','staff_cancel_invite'],true)){http_response_code(403);exit('Operazione non autorizzata.');}
    if(in_array($act,['staff_create','staff_resend','staff_state','staff_revoke','staff_edit','staff_delete','staff_cancel_invite'],true))staffManage($pdo,$dir,$a,$admin);
@@ -96,6 +132,17 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $staffRows=[];$staffReady=false;if($section==='users'&&($staffReady=staffAvailable($pdo)))$staffRows=$pdo->query("SELECT p.id,p.username,p.email,p.role_id,a.activated_at,i.delivery,i.expires_at,COALESCE(s.status,'active') status,COALESCE(f.first_name,'') first_name,COALESCE(f.last_name,'') last_name,COALESCE(n.nickname,'') nickname FROM twc_pending_accounts p LEFT JOIN twc_operational_auth a ON a.account_id=p.id LEFT JOIN twc_account_invites i ON i.account_id=p.id LEFT JOIN twc_staff_state s ON s.account_id=p.id LEFT JOIN twc_staff_profiles f ON f.account_id=p.id LEFT JOIN twc_user_nicknames n ON n.identity_type='operational' AND n.identity_id=p.id WHERE p.role_id<>'operational_admin' ORDER BY p.id")->fetchAll(PDO::FETCH_ASSOC);
   $ownSessions=$section==='profile'?staffSessionList($pdo,$a):[];$staffHistory=[];$targetSessions=[];$revokeHistory=[];
   if($section==='users'&&$staffReady){$id=filter_var($_GET['manage']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);if($id){$target=operationalFind($pdo,$id);if($target&&ordinaryRole($target['role_id']))$targetSessions=staffSessionList($pdo,$target);$q=$pdo->prepare('SELECT h.*,p.username actor_name FROM twc_staff_history h JOIN twc_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$staffHistory=$q->fetchAll(PDO::FETCH_ASSOC);$q=$pdo->prepare('SELECT h.changed_at,p.username actor_name FROM twc_staff_session_audit h JOIN twc_pending_accounts p ON p.id=h.actor_id WHERE h.target_id=? ORDER BY h.id DESC LIMIT 50');$q->execute([$id]);$revokeHistory=$q->fetchAll(PDO::FETCH_ASSOC);}}
+  $panel=null;
+  if(in_array($section,['seo','analytics'],true)){
+   $runtime=fvpOperationalRuntime($pdo,$dir);
+   $registered=$runtime?->opSections[$section]??null;
+   if($registered&&$registered['plugin']==='tps-seo-manager'){
+    try{$panel=(string)$runtime->run($registered['plugin'],$registered['render'],$_GET,fvpOperationalUser($a));}
+    catch(Throwable $e){error_log('TPS pannello '.$section.' '.get_class($e));}
+   }
+  }
+  $panelNotice=$_SESSION['op_plugin_notice']??null;
+  unset($_SESSION['op_plugin_notice']);
   $a['nickname']=nicknameRead($pdo,'operational',(int)$a['id']);require __DIR__.'/operational-view.php';exit;
  }
  if(($_SESSION['auth']??false)===true)return;
