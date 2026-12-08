@@ -8,6 +8,8 @@ on:
       - 'public/**'
       - 'fcc-runtime/**'
       - 'scripts/prepare-photos.mjs'
+      - 'scripts/build-totp-qr.sh'
+      - 'backend/totp-qr-entry.mjs'
       - 'scripts/tps-geo-build.mjs'
       - 'scripts/fcc-package-template.mjs'
       - 'astro.config.mjs'
@@ -115,6 +117,8 @@ jobs:
             case "$file" in backend/db-check.php|backend/site.php) continue ;; esac
             install -D -m 0644 "$file" "$target/$file"
           done < <(git ls-files -z backend)
+          sh scripts/build-totp-qr.sh "$target/backend/totp-qr-v1.js"
+          test -s "$target/backend/totp-qr-v1.js"
           php -r '
             $site = require "backend/site.php";
             $site["environments"]["production"]["enabled"] = true;
