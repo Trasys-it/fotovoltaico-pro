@@ -5,7 +5,7 @@ function roleCatalog():array{return [
  'technical_admin'=>['Amministratore Tecnico',['dashboard.view','profile.self','users.directory','users.technical.manage','users.operational.provision','smtp.manage','backup.manage','plugins.manage','staging.manage','updates.manage','security.manage','settings.technical']],
  'operational_admin'=>['Amministratore Operativo',['dashboard.view','profile.self','users.directory','users.operational.manage','posts.manage','posts.publish','pages.manage','media.manage','seo.manage','analytics.view','ai.manage','commerce.manage','retail.manage','crm.manage','settings.operational']],
  'editorial_manager'=>['Responsabile editoriale',['dashboard.view','profile.self','posts.review','media.manage']],
- 'editor'=>['Editor',['dashboard.view','profile.self','posts.draft','media.upload']],
+ 'editor'=>['Editor',['dashboard.view','profile.self','posts.draft','pages.draft','media.upload']],
  'author'=>['Autore',['dashboard.view','profile.self','posts.own.draft']],
  'seo_manager'=>['Responsabile SEO',['dashboard.view','profile.self','seo.manage','analytics.view']],
  'marketing'=>['Marketing',['dashboard.view','profile.self','marketing.manage','analytics.view']],
