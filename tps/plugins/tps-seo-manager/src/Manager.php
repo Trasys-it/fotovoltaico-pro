@@ -359,7 +359,13 @@ final class TpsSeoManager
     /** Rapporti importati (OpenSEO: visibilità AI, backlink), scritti da un workflow in imports/. */
     public function import(string $name): array
     {
-        return preg_match('/^[a-z-]{2,40}$/D', $name) ? $this->readJson('imports/' . $name . '.json') : [];
+        if (!preg_match('/^[a-z-]{2,40}$/D', $name)) return [];
+        $report = $this->readJson('imports/' . $name . '.json');
+        $domain = $report['domain'] ?? null;
+        $host = strtolower($this->settings()['host']);
+        if (!is_string($domain) || $host === '') return [];
+        $normalize = static fn(string $value): string => preg_replace('/^www\./', '', strtolower(trim($value)));
+        return $normalize($domain) === $normalize($host) ? $report : [];
     }
 
     // ------------------------------------------------------------------ file
