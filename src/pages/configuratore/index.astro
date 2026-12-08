@@ -2,11 +2,11 @@
 import TpsGeoRoof from "../../components/TpsGeoRoof.astro";
 import Base from '@edomea/tps-theme/layouts/Base.astro';
 ---
-<Base lang="it" title="Simulatore fotovoltaico aziendale gratuito | Fotovoltaico Pro" description="Stima la produzione, l'autoconsumo e il risparmio sulla bolletta della tua impresa, con e senza batteria.">
+<Base lang="it" title="Simulatore fotovoltaico aziendale gratuito | Fotovoltaico Pro" description="Stima produzione, autoconsumo e risparmio in bolletta per la tua impresa. Usa i consumi per fascia e confronta gli scenari con e senza batteria.">
 <section class="wrap section public-fcc">
 <p class="eyebrow">SIMULAZIONE GRATUITA</p>
-<h1>Quanto puoi risparmiare con il fotovoltaico?</h1>
-<p class="lead">Prendi una bolletta recente e indica la superficie disponibile. Non occorre registrarsi: i dati della simulazione restano nel browser.</p>
+<h1>Simulatore fotovoltaico per aziende</h1>
+<p class="lead">Tieni a portata di mano i consumi annui F1, F2 e F3, una bolletta con kWh e importo riferiti allo stesso periodo e la superficie utile del tetto. Indica i giorni di attività per confrontare produzione, autoconsumo e risparmio stimato con e senza batteria. Il simulatore è gratuito e i dati restano nel browser.</p>
 <p class="notice">Stima preliminare con sensibilità indicativa ±15%. Non è un preventivo, né una garanzia di risparmio. Non comprende investimento, manutenzione, fiscalità o condizioni commerciali.</p>
 <form id="saving-form">
 <div class="progress-label"><strong id="public-step-title" tabindex="-1">1 · Consumi e bolletta</strong><span id="public-step-count">1 di 3</span></div>
@@ -33,6 +33,7 @@ import Base from '@edomea/tps-theme/layouts/Base.astro';
 <label>Valutare potenze oltre 100 kWp?<select name="over100"><option value="no">No</option><option value="yes">Sì</option></select></label>
 <label>Potenza desiderata (kWp, facoltativa)<input name="desiredKwp" type="number" min="0.1" step="0.01" placeholder="Calcolata automaticamente"/></label>
 </div>
+<p><a href="/blog/scegliere-impianto/">Come dimensionare un impianto fotovoltaico aziendale</a></p>
 <p class="hint">Rese regionali illustrative, non dati specifici del Comune. Modifica la resa se disponi di una stima tecnica. Ipotesi commerciale: 5 m²/kWp. Ombre, copertura e connessione richiedono verifica tecnica.</p>
 </fieldset>
 <fieldset data-public-step="2" hidden><legend>Valorizzazione dell’energia</legend><div class="fields">
@@ -43,7 +44,7 @@ import Base from '@edomea/tps-theme/layouts/Base.astro';
 <p id="public-error" role="alert" tabindex="-1"></p>
 <div class="actions"><button type="button" id="public-prev" hidden>Indietro</button><button type="button" id="public-next">Continua →</button><button type="submit" id="public-calculate" hidden>Calcola il risparmio</button></div>
 </form>
-<section id="public-results" hidden aria-labelledby="public-results-title"><h2 id="public-results-title" tabindex="-1">La tua simulazione</h2><p id="public-summary"></p><div id="public-scenarios" class="scenarios"></div><p class="notice">Il beneficio energetico lordo non è un utile netto: non include costi dell’impianto, manutenzione, fiscalità o finanziamento. La batteria è dimensionata con un modello semplificato, non mediante simulazione oraria misurata.</p><button type="button" id="public-restart">Modifica i dati</button> <a class="fvp-lead-cta" href="/richiedi-consulenza/?origine=fcc">Richiedi una consulenza</a></section>
+<section id="public-results" hidden aria-labelledby="public-results-title"><h2 id="public-results-title" tabindex="-1">La tua simulazione</h2><p id="public-summary"></p><div id="public-scenarios" class="scenarios"></div><p class="notice">Stima preliminare con sensibilità indicativa ±15%. Il risparmio in bolletta e gli eventuali ricavi da immissione sono riportati separatamente. Per valutare l’investimento considera anche installazione, manutenzione, fiscalità e finanziamento. La batteria è dimensionata con un modello semplificato.</p><button type="button" id="public-restart">Modifica i dati</button> <a class="fvp-lead-cta" href="/richiedi-consulenza/?origine=fcc">Richiedi una consulenza</a></section>
 <template id="public-scenario-template">
   <article class="scenario">
     <h3></h3>
@@ -57,7 +58,7 @@ import Base from '@edomea/tps-theme/layouts/Base.astro';
 </template>
 <section aria-labelledby="simulation-guide">
 <h2 id="simulation-guide">Come leggere la stima del risparmio</h2>
-<p>Tieni a portata di mano i consumi annui per fascia F1, F2 e F3 e una bolletta con kWh e importo riferiti allo stesso periodo. Indica poi i giorni di attività e i metri quadrati utilizzabili della copertura. La produzione dipende dalla potenza stimata e dalla resa locale impostata nel modulo.</p>
+<p>La produzione dipende dalla potenza stimata e dalla resa locale impostata nel modulo.</p>
 <p>I due scenari mostrano quanta energia puoi usare in azienda e quanta ne resta da immettere in rete. Il risparmio in bolletta e i ricavi ipotetici da immissione sono riportati separatamente. Per confrontare i risultati, leggi la <a href="/blog/risparmio-e-autoconsumo/">guida al risparmio e all’autoconsumo</a> e l’<a href="/blog/analisi-economica/">esempio di analisi economica</a>.</p>
 </section>
 <aside class="professional"><h2>Sei un professionista autorizzato?</h2><p>Accedi all’area riservata per elaborare una proposta commerciale completa.</p><a href="/fcc/index.php">Area di calcolo riservata →</a></aside>

@@ -6,7 +6,7 @@ author: Redazione Fotovoltaico Pro
 draft: false
 ---
 
-![Fotografia illustrativa — Ambiente e decarbonizzazione](/foto/ambiente.webp)
+<img src="/foto/ambiente.webp" width="720" height="450" alt="" decoding="async">
 
 Il sole è una risorsa gratuita; impianti e manutenzione hanno un costo. Il fotovoltaico può ridurre le emissioni associate all’elettricità, considerando anche il ciclo di vita.
 

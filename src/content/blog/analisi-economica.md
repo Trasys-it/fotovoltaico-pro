@@ -6,7 +6,7 @@ author: Redazione Fotovoltaico Pro
 draft: false
 ---
 
-![Fotografia illustrativa — Analisi economica](/foto/analisi-economica-v2.webp)
+<img src="/foto/analisi-economica-v2.webp" width="720" height="450" alt="" decoding="async">
 
 Produzione attesa, autoconsumo, costi, ritorno dell’investimento e scenari di prezzo: strumenti per confrontare alternative senza promesse di risparmio garantito.
 
@@ -25,3 +25,5 @@ Ipotizziamo un investimento di 75.000 euro, 13.000 euro di risparmio annuo in bo
 Per confrontare un leasing con un acquisto diretto, usa gli stessi dati energetici e aggiungi anticipo, rate, servizi inclusi e riscatto. Ripeti il confronto con un prezzo dell’energia più basso e con un livello di autoconsumo inferiore. Le ipotesi energetiche si possono affinare con la [guida all’autoconsumo](/blog/risparmio-e-autoconsumo/) e quella sul [dimensionamento dell’impianto](/blog/scegliere-impianto/).
 
 [Calcola il risparmio](/configuratore/).
+
+Per vedere come cambiano produzione, autoconsumo e bolletta in due scenari, leggi [l’esempio di un impianto da 50 kWp su un capannone](/blog/fotovoltaico-50-kwp-capannone/).

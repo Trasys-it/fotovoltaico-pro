@@ -6,7 +6,7 @@ author: Redazione Fotovoltaico Pro
 draft: false
 ---
 
-![Fotografia illustrativa — Carbon footprint ed ESG](/foto/ambiente.webp)
+<img src="/foto/ambiente.webp" width="720" height="450" alt="" decoding="async">
 
 Misurare le emissioni e documentare l’origine dell’energia aiuta il percorso di sostenibilità. Un impianto non conferisce automaticamente una certificazione carbon free.
 

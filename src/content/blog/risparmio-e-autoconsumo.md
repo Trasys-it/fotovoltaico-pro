@@ -6,7 +6,7 @@ author: Redazione Fotovoltaico Pro
 draft: false
 ---
 
-![Fotografia illustrativa — Risparmio e autoconsumo](/foto/analisi-consumi.webp)
+<img src="/foto/analisi-consumi.webp" width="720" height="450" alt="" decoding="async">
 
 Consumare l’energia nel momento in cui viene prodotta può ridurre gli acquisti dalla rete. Il risultato dipende dai profili orari, dalla tariffa e dal dimensionamento.
 
@@ -25,3 +25,5 @@ Un capannone produce 80.000 kWh l’anno e usa direttamente 55.000 kWh. L’auto
 Se una batteria consente di usare altri 8.000 kWh l’anno dopo le perdite di accumulo, nello stesso esempio il risparmio in bolletta aumenta di 1.600 euro. Nel confronto economico vanno inclusi anche la minore energia immessa e il costo dell’accumulo. Per approfondire, vedi [come dimensionare l’impianto](/blog/scegliere-impianto/) e [come valutare investimento e rientro](/blog/analisi-economica/).
 
 [Calcola il risparmio](/configuratore/).
+
+Per vedere come cambiano produzione, autoconsumo e bolletta in due scenari, leggi [l’esempio di un impianto da 50 kWp su un capannone](/blog/fotovoltaico-50-kwp-capannone/).

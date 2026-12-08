@@ -35,6 +35,12 @@ final class TpsMarkdown
         for ($i = 0; $i < $n;) {
             $l = $lines[$i];
             if (trim($l) === '') { $i++; continue; }
+            // Accetta le copertine locali del blog con dimensioni esplicite.
+            if (preg_match('~^<img src="/foto/[a-z0-9-]+[.]webp" width="[1-9][0-9]{0,3}" height="[1-9][0-9]{0,3}" alt="" decoding="async">$~D', $l)) {
+                $out[] = $l;
+                $i++;
+                continue;
+            }
             if (preg_match('/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/', $l, $m)) {
                 $lvl = strlen($m[1]);
                 $text = trim($m[2] ?? '');

@@ -6,7 +6,7 @@ author: Redazione Fotovoltaico Pro
 draft: false
 ---
 
-![Fotografia illustrativa — Scegliere l’impianto](/foto/dimensionamento.webp)
+<img src="/foto/dimensionamento.webp" width="720" height="450" alt="" decoding="async">
 
 Potenza, orientamento, ombreggiamenti, superfici disponibili e consumi reali: ogni progetto parte da questi dati. Valutiamo anche accumulo e monitoraggio.
 
@@ -25,3 +25,5 @@ Con 400 m² utilizzabili e l’ipotesi preliminare di 5 m² per kWp, la superfic
 Confronta anche una potenza inferiore usando gli orari di lavoro e i consumi effettivi. Una produzione maggiore può tradursi soprattutto in energia immessa se l’azienda ha pochi carichi diurni. La [guida all’autoconsumo](/blog/risparmio-e-autoconsumo/) spiega come leggere questo confronto. La [guida all’analisi economica](/blog/analisi-economica/) mostra come passare dalla produzione stimata ai flussi economici.
 
 [Calcola il risparmio](/configuratore/).
+
+Per vedere come cambiano produzione, autoconsumo e bolletta in due scenari, leggi [l’esempio di un impianto da 50 kWp su un capannone](/blog/fotovoltaico-50-kwp-capannone/).
