@@ -254,22 +254,20 @@ jobs:
           printf 'Verified %s production URLs.\n' "${#pages[@]}"
 
   publish-homepage:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish verified homepage to Fotovoltaico Pro production'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish approved FVP homepage photo and solar gold'
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
       contents: read
       actions: read
     steps:
-      - name: Fetch verified homepage release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16190132927/zip" > "$RUNNER_TEMP/home-artifact.zip"
-          echo "e915f3c6d680b7311f6ab051bbbbeafe53917f750afc16c62c29937afd8fc6c4  $RUNNER_TEMP/home-artifact.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/home-artifact.zip" -d "$RUNNER_TEMP/home-artifact"
-          unzip -q "$RUNNER_TEMP/home-artifact/fvp-produzione.zip" -d "$RUNNER_TEMP/home-public"
+      - uses: actions/download-artifact@v4
+        with:
+          name: fvp-produzione
+          path: ${{ runner.temp }}/home-artifact
+      - name: Unpack verified release
+        run: unzip -q "$RUNNER_TEMP/home-artifact/fvp-produzione.zip" -d "$RUNNER_TEMP/home-public"
       - name: Publish homepage only with readback and rollback
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -289,10 +287,17 @@ jobs:
           base="ftp://$FTP_SERVER:21/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 15 --max-time 45 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output "$backup/index.html" "${base}index.html"
+          for asset in foto/impianto-industriale.webp foto/impianto-industriale-480.webp foto/impianto-industriale-800.webp; do
+            mkdir -p "$backup/$(dirname "$asset")"
+            "${ftp[@]}" --output "$backup/$asset" "$base$asset"
+          done
           touched=0
           rollback() {
             local rc=$?
             if (( rc != 0 && touched == 1 )); then
+              for asset in foto/impianto-industriale.webp foto/impianto-industriale-480.webp foto/impianto-industriale-800.webp; do
+                "${ftp[@]}" --upload-file "$backup/$asset" "$base$asset" || echo "::error::Photo rollback failed"
+              done
               "${ftp[@]}" --upload-file "$backup/index.html" "${base}index.html" || echo "::error::Homepage rollback failed"
             fi
           }
@@ -308,6 +313,11 @@ jobs:
             fi
           done < <(find _astro -type f -print0)
           touched=1
+          for asset in foto/impianto-industriale.webp foto/impianto-industriale-480.webp foto/impianto-industriale-800.webp; do
+            "${ftp[@]}" --upload-file "$asset" "$base$asset"
+            "${ftp[@]}" --output "$backup/readback" "$base$asset"
+            cmp "$asset" "$backup/readback"
+          done
           "${ftp[@]}" --upload-file index.html "${base}index.html"
           "${ftp[@]}" --output "$backup/readback" "${base}index.html"
           cmp index.html "$backup/readback"
