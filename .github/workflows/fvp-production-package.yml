@@ -4,6 +4,7 @@ on:
     branches: [feature/fvp-twc-cutover]
     paths:
       - '.github/workflows/fvp-production-package.yml'
+      - 'scripts/publish-lead-capture.py'
       - 'src/**'
       - 'public/**'
       - 'fcc-runtime/**'
@@ -18,6 +19,7 @@ on:
     branches: [feature/fvp-twc-cutover]
     paths:
       - '.github/workflows/fvp-production-package.yml'
+      - 'scripts/publish-lead-capture.py'
       - 'backend/lead-capture/**'
       - 'src/pages/richiedi-consulenza/**'
   workflow_dispatch:

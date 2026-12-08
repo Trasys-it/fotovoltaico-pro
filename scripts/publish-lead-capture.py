@@ -18,6 +18,19 @@ def live(path):
         return response.read()
 
 
+def add_editorial_navigation(page, css, name):
+    link = b'<li><a href="/richiedi-consulenza/?origine=topbar">Richiedi una consulenza</a></li>'
+    if link in page:
+        return page
+    page, count = re.subn(
+        rb'(<nav\b[^>]*id="menu-principale"[^>]*>\s*<ul\b[^>]*>.*?)(</ul>)',
+        lambda match: match[1] + link + match[2], page, count=1, flags=re.S,
+    )
+    if count != 1 or page.count(b"</head>") != 1:
+        raise ValueError("Unexpected navigation markup in " + name)
+    return page.replace(b"</head>", b"<style>" + css + b"</style></head>", 1)
+
+
 def install(root):
     host, user = os.environ["FTP_SERVER"], os.environ["FTP_USERNAME"]
     if (host, user) != ("ns800.seeoux.com", f"deploy-production@{HOST}"):
@@ -52,8 +65,9 @@ def install(root):
             try:
                 ftp.mkd(directory)
             except error_perm:
-                if directory.split("/")[-1] not in [Path(item).name for item in ftp.nlst(str(Path(directory).parent))]:
-                    raise
+                saved = ftp.pwd()
+                ftp.cwd(directory)
+                ftp.cwd(saved)
 
         def replace(name, value):
             temp = name + ".lead-" + os.environ["GITHUB_RUN_ID"]
@@ -73,20 +87,9 @@ def install(root):
         if b'fvp-home-20261208' not in backup["index.html"]:
             raise ValueError("Unexpected live homepage version")
         # Keep editorial content already published from the TPS editor.
-        navLink = b'<li><a href="/richiedi-consulenza/?origine=topbar">Richiedi una consulenza</a></li>'
         css = Path("src/styles/lead-capture.css").read_bytes()
         for name in blog:
-            current = backup[name]
-            if navLink in current:
-                changes[name] = current
-                continue
-            current, count = re.subn(
-                rb'(<nav\b[^>]*id="menu-principale"[^>]*>\s*<ul>.*?)(</ul>)',
-                lambda match: match[1] + navLink + match[2], current, count=1, flags=re.S,
-            )
-            if count != 1 or current.count(b"</head>") != 1:
-                raise ValueError("Unexpected navigation markup in " + name)
-            changes[name] = current.replace(b"</head>", b"<style>" + css + b"</style></head>", 1)
+            changes[name] = add_editorial_navigation(backup[name], css, name)
         touched = []
         try:
             for name, value in changes.items():
