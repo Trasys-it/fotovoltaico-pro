@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 const photos = [
   {
-    "name": "impianto-industriale",
+    "name": "fvp-hero-approvata-v2",
     "id": 29512491
   },
   {

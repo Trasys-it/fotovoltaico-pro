@@ -254,7 +254,7 @@ jobs:
           printf 'Verified %s production URLs.\n' "${#pages[@]}"
 
   publish-homepage:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish approved FVP homepage photo and solar gold'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish versioned approved homepage photograph'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -287,17 +287,10 @@ jobs:
           base="ftp://$FTP_SERVER:21/"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 15 --max-time 45 --user "$FTP_USERNAME:$FTP_PASSWORD")
           "${ftp[@]}" --output "$backup/index.html" "${base}index.html"
-          for asset in foto/impianto-industriale.webp foto/impianto-industriale-480.webp foto/impianto-industriale-800.webp; do
-            mkdir -p "$backup/$(dirname "$asset")"
-            "${ftp[@]}" --output "$backup/$asset" "$base$asset"
-          done
           touched=0
           rollback() {
             local rc=$?
             if (( rc != 0 && touched == 1 )); then
-              for asset in foto/impianto-industriale.webp foto/impianto-industriale-480.webp foto/impianto-industriale-800.webp; do
-                "${ftp[@]}" --upload-file "$backup/$asset" "$base$asset" || echo "::error::Photo rollback failed"
-              done
               "${ftp[@]}" --upload-file "$backup/index.html" "${base}index.html" || echo "::error::Homepage rollback failed"
             fi
           }
@@ -313,7 +306,7 @@ jobs:
             fi
           done < <(find _astro -type f -print0)
           touched=1
-          for asset in foto/impianto-industriale.webp foto/impianto-industriale-480.webp foto/impianto-industriale-800.webp; do
+          for asset in foto/fvp-hero-approvata-v2.webp foto/fvp-hero-approvata-v2-480.webp foto/fvp-hero-approvata-v2-800.webp; do
             "${ftp[@]}" --upload-file "$asset" "$base$asset"
             "${ftp[@]}" --output "$backup/readback" "$base$asset"
             cmp "$asset" "$backup/readback"
@@ -323,4 +316,9 @@ jobs:
           cmp index.html "$backup/readback"
           curl -fsS --max-time 30 --output "$backup/http" "https://fotovoltaicopro.it/?ui=$GITHUB_RUN_ID"
           grep -Fq 'fvp-home-20261208' "$backup/http"
-          echo "Homepage production publication verified."
+          grep -Fq '/foto/fvp-hero-approvata-v2.webp' "$backup/http"
+          for asset in foto/fvp-hero-approvata-v2.webp foto/fvp-hero-approvata-v2-480.webp foto/fvp-hero-approvata-v2-800.webp; do
+            curl -fsS --max-time 30 --output "$backup/http-photo" "https://fotovoltaicopro.it/$asset"
+            cmp "$asset" "$backup/http-photo"
+          done
+          echo "Homepage and all three versioned photographs verified over HTTPS."
