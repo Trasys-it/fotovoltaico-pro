@@ -6,7 +6,7 @@ author: Redazione Fotovoltaico Pro
 draft: false
 ---
 
-![Fotografia illustrativa — Incentivi e investimenti](/foto/investimenti.webp)
+<img src="/foto/investimenti.webp" width="720" height="450" alt="" decoding="async">
 
 Gli incentivi, le agevolazioni e le opzioni di finanziamento o leasing vanno verificati secondo requisiti, scadenze e normativa vigente.
 

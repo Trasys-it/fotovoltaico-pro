@@ -6,7 +6,7 @@ author: Redazione Fotovoltaico Pro
 draft: false
 ---
 
-![Fotografia illustrativa — Aspetti tecnici e realizzazione](/foto/installazione.webp)
+<img src="/foto/installazione.webp" width="720" height="450" alt="" decoding="async">
 
 Dal sopralluogo alla progettazione, verifiche strutturali ed elettriche, autorizzazioni, connessione alla rete, collaudo e manutenzione.
 

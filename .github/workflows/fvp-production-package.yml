@@ -14,6 +14,12 @@ on:
       - 'scripts/fcc-package-template.mjs'
       - 'astro.config.mjs'
       - 'package*.json'
+  pull_request:
+    branches: [feature/fvp-twc-cutover]
+    paths:
+      - 'src/**'
+      - 'backend/content/content-markdown.php'
+      - '.github/workflows/fvp-production-package.yml'
   workflow_dispatch:
     inputs:
       transfer:
@@ -31,6 +37,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Verify both production FTPS connections
+        if: github.event_name != 'pull_request'
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_PRODUCTION_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
@@ -79,7 +86,7 @@ jobs:
       - name: Generate and verify editorial seed
         run: |
           node scripts/content-export-md.mjs --out /tmp/content-seed.json
-          node --input-type=module -e "import fs from 'node:fs'; import assert from 'node:assert/strict'; const x=JSON.parse(fs.readFileSync('/tmp/content-seed.json')); assert.equal(x.collections.blog.length,8); assert.equal(x.collections.pages.length,0); assert.equal(x.collections.translations.length,0); assert(x.collections.blog.every(e=>e.data.title&&e.body&&e.source_hash));"
+          node --input-type=module -e "import fs from 'node:fs'; import assert from 'node:assert/strict'; const x=JSON.parse(fs.readFileSync('/tmp/content-seed.json')); assert.equal(x.collections.blog.length,9); assert.equal(x.collections.pages.length,0); assert.equal(x.collections.translations.length,0); assert(x.collections.blog.every(e=>e.data.title&&e.body&&e.source_hash));"
           php -r 'require "backend/content/content-core.php"; TpsContentStore::checkExport(json_decode(file_get_contents("/tmp/content-seed.json"),true,64,JSON_THROW_ON_ERROR));'
       - name: Build and verify public routes
         env:
