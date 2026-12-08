@@ -268,8 +268,13 @@ $GLOBALS['indexnow429'] = false;
 sok(str_contains($m->job('indexnow'), '1 indirizzi'), 'dopo il 429 la pagina resta in coda e riparte');
 // rapporti importati (OpenSEO)
 @mkdir($priv . '/plugin-data/tps-seo-manager/imports', 0700, true);
-file_put_contents($priv . '/plugin-data/tps-seo-manager/imports/ai-visibility.json', json_encode(['generated_at' => '2026-12-07', 'summary' => ['mention_rate' => 0.25], 'prompts' => [['prompt' => 'dove comprare nduja', 'engines' => ['chatgpt' => ['mentioned' => true, 'cited' => true], 'perplexity' => ['mentioned' => false]]]], 'competitors' => [['domain' => 'giuincalabria.com', 'mentions' => 3]]]));
-file_put_contents($priv . '/plugin-data/tps-seo-manager/imports/backlinks.json', json_encode(['generated_at' => '2026-12-07', 'summary' => ['referring_domains' => 3, 'backlinks' => 7], 'top' => [['domain' => 'prolocociro.it', 'url' => 'https://prolocociro.it/x', 'anchor' => 'uPakk', 'first_seen' => '2026-12-01']], 'new' => [], 'lost' => []]));
+file_put_contents($priv . '/plugin-data/tps-seo-manager/imports/ai-visibility.json', json_encode(['domain' => 'example.test', 'generated_at' => '2026-12-07', 'summary' => ['mention_rate' => 0.25], 'prompts' => [['prompt' => 'dove comprare nduja', 'engines' => ['chatgpt' => ['mentioned' => true, 'cited' => true], 'perplexity' => ['mentioned' => false]]]], 'competitors' => [['domain' => 'giuincalabria.com', 'mentions' => 3]]]));
+file_put_contents($priv . '/plugin-data/tps-seo-manager/imports/backlinks.json', json_encode(['domain' => 'example.test', 'generated_at' => '2026-12-07', 'summary' => ['referring_domains' => 3, 'backlinks' => 7], 'top' => [['domain' => 'prolocociro.it', 'url' => 'https://prolocociro.it/x', 'anchor' => 'uPakk', 'first_seen' => '2026-12-01']], 'new' => [], 'lost' => []]));
+
+$m->writeJson('imports/foreign.json', ['domain' => 'upakk.com']);
+sok($m->import('foreign') === [], 'rapporto di un altro dominio escluso');
+$m->writeJson('imports/unknown.json', ['summary' => ['backlinks' => 100]]);
+sok($m->import('unknown') === [], 'rapporto senza dominio escluso');
 
 // ---------------------------------------------------------------- parole chiave (azioni operative)
 $user = ['id' => 1, 'username' => 'antonio', 'role' => 'operational_admin', 'csrf' => 'c', 'can' => fn(string $perm) => true];
@@ -295,7 +300,7 @@ foreach (['panoramica', 'ricerche', 'pagine', 'parole', 'opportunita', 'indicizz
 $vel = $r->run('tps-seo-manager', $r->opSections['seo']['render'], ['tab' => 'velocita'], $user);
 sok(str_contains($vel, '🖥 Prestazioni') && str_contains($vel, 'Da desktop') && str_contains($vel, '>99<'), 'scheda Velocità con mobile e desktop');
 $html = $r->run('tps-seo-manager', $r->opSections['seo']['render'], ['tab' => 'panoramica'], $user);
-sok(str_contains($html, 'Clic da Bing') && str_contains($html, 'Velocità su mobile') && (str_contains($html, 'Citato dalle AI') || str_contains($html, 'Arrivi dalle AI')) && str_contains($html, 'Siti che linkano uPakk'), 'panoramica con le altre fonti');
+sok(str_contains($html, 'Clic da Bing') && str_contains($html, 'Velocità su mobile') && (str_contains($html, 'Citato dalle AI') || str_contains($html, 'Arrivi dalle AI')) && str_contains($html, 'Siti che linkano fotovoltaicopro.it'), 'panoramica con le altre fonti');
 $html = $r->run('tps-seo-manager', $r->opSections['seo']['render'], ['tab' => 'bing'], $user);
 sok(str_contains($html, 'nduja calabrese') && str_contains($html, 'ChatGPT Search'), 'scheda Bing');
 $html = $r->run('tps-seo-manager', $r->opSections['seo']['render'], ['tab' => 'velocita'], $user);
