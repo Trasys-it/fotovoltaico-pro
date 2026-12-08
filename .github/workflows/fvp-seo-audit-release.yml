@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.run_attempt == 1 && github.event.head_commit.message == 'Publish verified SEO audit release'
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'Retry verified SEO audit release'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -36,14 +36,12 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
         run: |
           python3 - <<'PY'
-          import http.client
           import io
           import os
           import ssl
           from ftplib import FTP_TLS, error_perm
           from pathlib import Path
-          from urllib.error import HTTPError
-          from urllib.request import urlopen
+          from subprocess import check_output
           from xml.etree import ElementTree
 
           host = 'fotovoltaicopro.it'
@@ -51,26 +49,8 @@ jobs:
           username = os.environ['FTP_USERNAME']
           if (server, username) != ('ns800.seeoux.com', 'deploy-production@fotovoltaicopro.it'):
               raise SystemExit('Unexpected production FTPS destination')
-          try:
-              with urlopen('https://' + host + '/richiedi-consulenza/', timeout=25) as response:
-                  lead_live = b'id="lead-form"' in response.read()
-          except HTTPError as error:
-              if error.code not in (403, 404):
-                  raise
-              lead_live = False
-          root = Path(os.environ['RUNNER_TEMP']) / ('seo-public' if lead_live else 'seo-standalone')
-          new_page = 'blog/fotovoltaico-50-kwp-capannone/index.html'
-          pages = sorted(path.relative_to(root).as_posix() for path in (root / 'blog').glob('*/index.html'))
-          assets = sorted(path.relative_to(root).as_posix() for path in (root / '_astro').iterdir() if path.is_file())
-          changes = {name: (root / name).read_bytes() for name in [
-              *assets, 'backend/content/content-markdown.php', *pages,
-              'blog/index.html', 'configuratore/index.html', 'sitemap.xml',
-          ]}
-          if lead_live and (b'origine=fcc' not in changes['configuratore/index.html'] or b'richiedi-consulenza/' not in changes['sitemap.xml']):
-              raise ValueError('The release archive lacks Lead Capture links')
-
-          def urls(sitemap):
-              return {item.text for item in ElementTree.fromstring(sitemap).findall('.//{*}loc')}
+          def curl(*args):
+              return check_output(['curl', '-fsS', '--retry', '2', '--connect-timeout', '12', '--max-time', '25', *args])
 
           with FTP_TLS(context=ssl.create_default_context(), timeout=35) as ftp:
               ftp.connect(server)
@@ -86,6 +66,22 @@ jobs:
                           return None
                       raise
                   return data.getvalue()
+
+              lead_page = read('richiedi-consulenza/index.html', optional=True)
+              lead_live = bool(lead_page and b'id="lead-form"' in lead_page)
+              root = Path(os.environ['RUNNER_TEMP']) / ('seo-public' if lead_live else 'seo-standalone')
+              new_page = 'blog/fotovoltaico-50-kwp-capannone/index.html'
+              pages = sorted(path.relative_to(root).as_posix() for path in (root / 'blog').glob('*/index.html'))
+              assets = sorted(path.relative_to(root).as_posix() for path in (root / '_astro').iterdir() if path.is_file())
+              changes = {name: (root / name).read_bytes() for name in [
+                  *assets, 'backend/content/content-markdown.php', *pages,
+                  'blog/index.html', 'configuratore/index.html', 'sitemap.xml',
+              ]}
+              if lead_live and (b'origine=fcc' not in changes['configuratore/index.html'] or b'richiedi-consulenza/' not in changes['sitemap.xml']):
+                  raise ValueError('The release archive lacks Lead Capture links')
+
+              def urls(sitemap):
+                  return {item.text for item in ElementTree.fromstring(sitemap).findall('.//{*}loc')}
 
               def replace(name, value):
                   temp = name + '.seo-' + os.environ['GITHUB_RUN_ID'] + '.tmp'
@@ -133,18 +129,14 @@ jobs:
                   paths = ['/', '/configuratore/', '/blog/fotovoltaico-50-kwp-capannone/']
                   for path in paths:
                       query = '?verifica=seo&fonte=audit'
-                      connection = http.client.HTTPSConnection('www.' + host, timeout=25)
-                      try:
-                          connection.request('GET', path + query)
-                          response = connection.getresponse()
-                          if response.status != 301 or response.getheader('Location') != 'https://' + host + path + query:
-                              raise RuntimeError('Redirect verification failed for ' + path + ': ' + str(response.status))
-                      finally:
-                          connection.close()
+                      status_and_destination = curl('-o', '/dev/null', '-w', '%{http_code} %{redirect_url}', 'https://www.' + host + path + query)
+                      expected = '301 https://' + host + path + query
+                      if status_and_destination.decode() != expected:
+                          raise RuntimeError('Redirect verification failed for ' + path + ': ' + status_and_destination.decode())
                   for url in sorted(urls(changes['sitemap.xml'])):
-                      with urlopen(url, timeout=25) as response:
-                          if response.status != 200 or response.geturl() != url:
-                              raise RuntimeError('Unexpected public response for ' + url)
+                      status = curl('-o', '/dev/null', '-w', '%{http_code}', url)
+                      if status != b'200':
+                          raise RuntimeError('Unexpected public response for ' + url)
                   checks = [
                       ('/configuratore/', 'Simulatore fotovoltaico per aziende'),
                       ('/blog/fotovoltaico-50-kwp-capannone/', '63.278'),
@@ -152,9 +144,8 @@ jobs:
                   if lead_live:
                       checks.append(('/richiedi-consulenza/', 'id="lead-form"'))
                   for path, marker in checks:
-                      with urlopen('https://' + host + path, timeout=25) as response:
-                          if marker.encode() not in response.read():
-                              raise RuntimeError('Missing public content for ' + path)
+                      if marker.encode() not in curl('https://' + host + path):
+                          raise RuntimeError('Missing public content for ' + path)
               except Exception:
                   for name in reversed(touched):
                       try:
