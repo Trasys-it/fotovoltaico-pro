@@ -1,0 +1,325 @@
+name: Build the FVP production release
+on:
+  push:
+    branches: [feature/fvp-twc-cutover]
+    paths:
+      - '.github/workflows/fvp-production-package.yml'
+      - 'src/**'
+      - 'public/**'
+      - 'fcc-runtime/**'
+      - 'scripts/prepare-photos.mjs'
+      - 'scripts/build-totp-qr.sh'
+      - 'backend/totp-qr-entry.mjs'
+      - 'scripts/tps-geo-build.mjs'
+      - 'scripts/fcc-package-template.mjs'
+      - 'astro.config.mjs'
+      - 'package*.json'
+  workflow_dispatch:
+    inputs:
+      transfer:
+        description: Verify both FTPS accounts and send the release to the private production inbox
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: fvp-production-package
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Verify both production FTPS connections
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_PRODUCTION_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
+          FTP_PRODUCTION_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
+          FTP_PRODUCTION_INBOX_PASSWORD: ${{ secrets.FTP_PRODUCTION_INBOX_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test "$FTP_PRODUCTION_USERNAME" = deploy-production@fotovoltaicopro.it
+          test -n "$FTP_PRODUCTION_PASSWORD" && test -n "$FTP_PRODUCTION_INBOX_PASSWORD"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60)
+          "${ftp[@]}" --user "$FTP_PRODUCTION_USERNAME:$FTP_PRODUCTION_PASSWORD" \
+            --output /dev/null "ftp://$FTP_SERVER:21/index.html"
+          echo "Production document root is reachable over FTPS."
+          "${ftp[@]}" --user "deploy-production-inbox@fotovoltaicopro.it:$FTP_PRODUCTION_INBOX_PASSWORD" \
+            --list-only --output /dev/null "ftp://$FTP_SERVER:21/"
+          echo "Private production inbox is reachable over FTPS."
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, mbstring, pdo_mysql
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pinned public master theme
+        run: |
+          git clone --no-checkout https://github.com/edomea/upakk.git "$RUNNER_TEMP/tps-master"
+          git -C "$RUNNER_TEMP/tps-master" checkout --detach 3158cf658d1e5f4f1b9cc21dbb043f41d872c09b
+          mkdir -p .tps-master
+          cp -a "$RUNNER_TEMP/tps-master/tps/themes/tps-base" .tps-master/theme
+          node -e "const p=require('./package.json');p.dependencies['@edomea/tps-theme']='file:.tps-master/theme';require('fs').writeFileSync('package.json',JSON.stringify(p,null,2))"
+      - run: npm install --no-audit --no-fund
+      - name: Prepare licensed homepage photographs
+        run: |
+          npm install --no-save --package-lock=false sharp@0.34.5
+          node scripts/prepare-photos.mjs
+      - name: Lint and regression
+        run: |
+          find backend -name '*.php' -print0 | xargs -0 -n1 php -l
+          php tests/rbac.php
+          php tests/operational-auth.php
+          php tests/fcc-access.php
+          php tests/fcc-environments.php
+          node tests/fcc.mjs
+      - name: Generate and verify editorial seed
+        run: |
+          node scripts/content-export-md.mjs --out /tmp/content-seed.json
+          node --input-type=module -e "import fs from 'node:fs'; import assert from 'node:assert/strict'; const x=JSON.parse(fs.readFileSync('/tmp/content-seed.json')); assert.equal(x.collections.blog.length,8); assert.equal(x.collections.pages.length,0); assert.equal(x.collections.translations.length,0); assert(x.collections.blog.every(e=>e.data.title&&e.body&&e.source_hash));"
+          php -r 'require "backend/content/content-core.php"; TpsContentStore::checkExport(json_decode(file_get_contents("/tmp/content-seed.json"),true,64,JSON_THROW_ON_ERROR));'
+      - name: Build and verify public routes
+        env:
+          PUBLIC_DEPLOY_ENV: production
+          PUBLIC_TPS_GEO_PILOT: "true"
+        run: |
+          npm run build
+          node scripts/editor-pages.mjs dist --out /tmp/pages-index.json
+          node --input-type=module -e "import fs from 'node:fs';import assert from 'node:assert/strict';const x=JSON.parse(fs.readFileSync('/tmp/content-seed.json')); for(const e of x.collections.blog)assert(fs.existsSync('dist/blog/'+e.id+'/index.html'));"
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const imgs=[...new Set(fs.readFileSync("dist/index.html","utf8").match(/\/foto\/[a-z0-9-]+\.webp/g))]; assert.equal(imgs.length,18); assert(imgs.includes("/foto/fvp-hero-approvata-v2.webp")); for(const img of imgs)assert(fs.statSync("dist"+img).size>0,img);'
+          sh scripts/build-editor.sh "$RUNNER_TEMP/decap"
+          test -s "$RUNNER_TEMP/decap/decap-cms.js"
+
+      - name: Assemble the release without deployment
+        env:
+          PUBLIC_DEPLOY_ENV: production
+          PUBLIC_TPS_GEO_PILOT: "true"
+        run: |
+          node scripts/tps-geo-build.mjs
+          node tests/tps-geo.mjs
+          node scripts/fcc-package-template.mjs
+          mkdir -p fcc-release
+          curl -fLsS --max-time 60 https://raw.githubusercontent.com/RP92/comuni-italiani/e0df3f548dc8ef94e0d30fba69bb5344858ab26f/data/comuni.json -o /tmp/fcc-towns.json
+          node scripts/fcc-import-towns.mjs /tmp/fcc-towns.json
+          curl -fLsS --max-time 30 https://raw.githubusercontent.com/RP92/comuni-italiani/e0df3f548dc8ef94e0d30fba69bb5344858ab26f/LICENSE-DATA -o fcc-release/comuni-license-v1.txt
+          mkdir -p backend/editor/vendor
+          cp -a "$RUNNER_TEMP/decap/." backend/editor/vendor/
+          node scripts/package-fvp-staging.mjs
+          find fvp-staging-package/public -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Assemble production document root
+        run: |
+          set -eu
+          target=fvp-staging-package/public
+          while IFS= read -r -d '' file; do
+            case "$file" in backend/db-check.php|backend/site.php) continue ;; esac
+            install -D -m 0644 "$file" "$target/$file"
+          done < <(git ls-files -z backend)
+          sh scripts/build-totp-qr.sh "$target/backend/totp-qr-v1.js"
+          test -s "$target/backend/totp-qr-v1.js"
+          php -r '
+            $site = require "backend/site.php";
+            $site["environments"]["production"]["enabled"] = true;
+            file_put_contents("fvp-staging-package/public/backend/site.php", "<?php return ".var_export($site,true).";");
+          '
+          grep -Fq 'Dai Pannelli alle utenze' "$target/blog/come-funziona-il-fotovoltaico/index.html"
+          ! grep -qiE 'Scopri il configuratore FCC|FCC propone' "$target"/blog/*/index.html
+          test -f "$target/backend/index.php"
+          test -f "$target/backend/plugins/tps-security/.htaccess"
+          test -f "$target/backend/editor/vendor/decap-cms.js"
+          grep -Fxq 'Sitemap: https://fotovoltaicopro.it/sitemap.xml' "$target/robots.txt"
+          ! grep -Fxq 'Disallow: /' "$target/robots.txt"
+          grep -Fq 'Calcola il risparmio →' "$target/index.html"
+          ! grep -Fiq 'FCC Risparmio' "$target/index.html" "$target/configuratore/index.html"
+          grep -Fq 'Verifica la superficie' "$target/configuratore/index.html"
+          # Retain the production document root rules managed by cPanel.
+          rm -f "$target/.htaccess"
+          find "$target" -name '*.php' -print0 | xargs -0 -n1 php -l
+          (cd "$target" && zip -q -r "$RUNNER_TEMP/fvp-produzione.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fvp-produzione
+          path: ${{ runner.temp }}/fvp-produzione.zip
+          retention-days: 3
+      - name: Send the verified archive to the private production inbox
+        if: github.event_name == 'workflow_dispatch' && inputs.transfer && github.ref == 'refs/heads/feature/fvp-twc-cutover'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_PRODUCTION_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
+          FTP_PRODUCTION_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
+          FTP_PRODUCTION_INBOX_USERNAME: deploy-production-inbox@fotovoltaicopro.it
+          FTP_PRODUCTION_INBOX_PASSWORD: ${{ secrets.FTP_PRODUCTION_INBOX_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test "$FTP_PRODUCTION_USERNAME" = deploy-production@fotovoltaicopro.it
+          test -n "$FTP_PRODUCTION_PASSWORD" && test -n "$FTP_PRODUCTION_INBOX_PASSWORD"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 120)
+          "${ftp[@]}" --user "$FTP_PRODUCTION_USERNAME:$FTP_PRODUCTION_PASSWORD" \
+            --output /dev/null "ftp://$FTP_SERVER:21/index.html"
+          ftp+=(--user "$FTP_PRODUCTION_INBOX_USERNAME:$FTP_PRODUCTION_INBOX_PASSWORD")
+          name="fvp-release-$GITHUB_SHA.zip"
+          "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-produzione.zip" "ftp://$FTP_SERVER:21/$name"
+          "${ftp[@]}" --output "$RUNNER_TEMP/fvp-roundtrip.zip" "ftp://$FTP_SERVER:21/$name"
+          cmp "$RUNNER_TEMP/fvp-produzione.zip" "$RUNNER_TEMP/fvp-roundtrip.zip"
+          (cd fvp-staging-package/public && zip -q -r "$RUNNER_TEMP/fvp-site-copy.zip" index.html blog configuratore _astro)
+          patch="fvp-site-copy-$GITHUB_SHA.zip"
+          "${ftp[@]}" --upload-file "$RUNNER_TEMP/fvp-site-copy.zip" "ftp://$FTP_SERVER:21/$patch"
+          "${ftp[@]}" --output "$RUNNER_TEMP/fvp-patch-roundtrip.zip" "ftp://$FTP_SERVER:21/$patch"
+          cmp "$RUNNER_TEMP/fvp-site-copy.zip" "$RUNNER_TEMP/fvp-patch-roundtrip.zip"
+
+  publish-seo:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish verified SEO pages to Fotovoltaico Pro production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Fetch the verified production artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16011851195/zip" > "$RUNNER_TEMP/seo-artifact.zip"
+          echo "a7dc6a873a07c79c7ce9fedce6ce1f98753300452abf6974f861faea31ef4127  $RUNNER_TEMP/seo-artifact.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/seo-artifact.zip" -d "$RUNNER_TEMP/seo-artifact"
+          unzip -q "$RUNNER_TEMP/seo-artifact/fvp-produzione.zip" -d "$RUNNER_TEMP/seo-public"
+      - name: Update the calculator and editorial pages
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test "$FTP_USERNAME" = deploy-production@fotovoltaicopro.it
+          test -n "$FTP_PASSWORD"
+          cd "$RUNNER_TEMP/seo-public"
+          backup="$RUNNER_TEMP/seo-backup"
+          mkdir -m 700 "$backup"
+          base="ftp://$FTP_SERVER:21/"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 15 --max-time 45 --user "$FTP_USERNAME:$FTP_PASSWORD")
+          pages=(
+            blog/ambiente-e-decarbonizzazione/index.html
+            blog/analisi-economica/index.html
+            blog/carbon-footprint-esg/index.html
+            blog/incentivi-e-investimenti/index.html
+            blog/risparmio-e-autoconsumo/index.html
+            blog/scegliere-impianto/index.html
+            blog/index.html
+            configuratore/index.html
+          )
+          touched=()
+          rollback() {
+            local rc=$? page
+            if (( rc == 0 )); then return; fi
+            for page in "${touched[@]}"; do
+              "${ftp[@]}" --upload-file "$backup/$page" "$base$page" ||
+                echo "::error::Could not restore $page"
+            done
+          }
+          trap rollback EXIT
+          for page in "${pages[@]}"; do
+            test -s "$page"
+            mkdir -p "$backup/$(dirname "$page")"
+            "${ftp[@]}" --output "$backup/$page" "$base$page"
+          done
+          grep -Fq 'Come leggere la stima del risparmio' configuratore/index.html
+          while IFS= read -r -d '' asset; do
+            if "${ftp[@]}" --output "$backup/readback" "$base$asset"; then
+              cmp "$asset" "$backup/readback"
+            else
+              test "$?" -eq 78
+              "${ftp[@]}" --ftp-create-dirs --upload-file "$asset" "$base$asset"
+              "${ftp[@]}" --output "$backup/readback" "$base$asset"
+              cmp "$asset" "$backup/readback"
+            fi
+          done < <(find _astro -type f -print0)
+          for page in "${pages[@]}"; do
+            if cmp -s "$page" "$backup/$page"; then continue; fi
+            touched+=("$page")
+            "${ftp[@]}" --upload-file "$page" "$base$page"
+            "${ftp[@]}" --output "$backup/readback" "$base$page"
+            cmp "$page" "$backup/readback"
+          done
+          for page in "${pages[@]}"; do
+            curl -fsS --max-time 30 --output "$backup/http" "https://fotovoltaicopro.it/${page%index.html}?seo=$GITHUB_RUN_ID"
+            if [[ "$page" == configuratore/index.html ]]; then
+              grep -Fq 'Come leggere la stima del risparmio' "$backup/http"
+            fi
+          done
+          printf 'Verified %s production URLs.\n' "${#pages[@]}"
+
+  publish-homepage:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish final approved homepage image and caption'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fvp-produzione
+          path: ${{ runner.temp }}/home-artifact
+      - name: Unpack verified release
+        run: unzip -q "$RUNNER_TEMP/home-artifact/fvp-produzione.zip" -d "$RUNNER_TEMP/home-public"
+      - name: Publish homepage only with readback and rollback
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test "$FTP_USERNAME" = deploy-production@fotovoltaicopro.it
+          test -n "$FTP_PASSWORD"
+          cd "$RUNNER_TEMP/home-public"
+          grep -Fq 'fvp-home-20261208' index.html
+          grep -Fq '/configuratore/' index.html
+          grep -Fq '/fcc/index.php' index.html
+          backup="$RUNNER_TEMP/home-backup"
+          mkdir -m 700 "$backup"
+          base="ftp://$FTP_SERVER:21/"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 15 --max-time 45 --user "$FTP_USERNAME:$FTP_PASSWORD")
+          "${ftp[@]}" --output "$backup/index.html" "${base}index.html"
+          touched=0
+          rollback() {
+            local rc=$?
+            if (( rc != 0 && touched == 1 )); then
+              "${ftp[@]}" --upload-file "$backup/index.html" "${base}index.html" || echo "::error::Homepage rollback failed"
+            fi
+          }
+          trap rollback EXIT
+          while IFS= read -r -d '' asset; do
+            if "${ftp[@]}" --output "$backup/readback" "$base$asset"; then
+              cmp "$asset" "$backup/readback"
+            else
+              test "$?" -eq 78
+              "${ftp[@]}" --ftp-create-dirs --upload-file "$asset" "$base$asset"
+              "${ftp[@]}" --output "$backup/readback" "$base$asset"
+              cmp "$asset" "$backup/readback"
+            fi
+          done < <(find _astro -type f -print0)
+          touched=1
+          for asset in foto/fvp-hero-approvata-v2.webp foto/fvp-hero-approvata-v2-480.webp foto/fvp-hero-approvata-v2-800.webp; do
+            "${ftp[@]}" --upload-file "$asset" "$base$asset"
+            "${ftp[@]}" --output "$backup/readback" "$base$asset"
+            cmp "$asset" "$backup/readback"
+          done
+          "${ftp[@]}" --upload-file index.html "${base}index.html"
+          "${ftp[@]}" --output "$backup/readback" "${base}index.html"
+          cmp index.html "$backup/readback"
+          curl -fsS --max-time 30 --output "$backup/http" "https://fotovoltaicopro.it/?ui=$GITHUB_RUN_ID"
+          grep -Fq 'fvp-home-20261208' "$backup/http"
+          grep -Fq '/foto/fvp-hero-approvata-v2.webp' "$backup/http"
+          grep -Eq '<figcaption[^>]*>ENERGIA / IMPRESA / FUTURO</figcaption>' "$backup/http"
+          for asset in foto/fvp-hero-approvata-v2.webp foto/fvp-hero-approvata-v2-480.webp foto/fvp-hero-approvata-v2-800.webp; do
+            curl -fsS --max-time 30 --output "$backup/http-photo" "https://fotovoltaicopro.it/$asset"
+            cmp "$asset" "$backup/http-photo"
+          done
+          echo "Homepage and all three versioned photographs verified over HTTPS."
