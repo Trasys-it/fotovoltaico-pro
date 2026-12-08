@@ -46,6 +46,15 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  if(isset($_SESSION['operational_id'])){
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)||!staffSessionCheck($pdo,$a,$_SESSION['staff_session']??null)){$reset();$safe();}
+  // Serve the SEO Manager stylesheet to authorized operational sessions.
+  if($method==='GET'&&isset($_GET['plugin_asset'])){
+   $asset=$_GET['plugin_asset'];
+   if($asset!=='tps-seo-manager/seo.css'){http_response_code(404);exit;}
+   if(!operationalSectionAllowed($a['role_id'],'seo')&&!operationalSectionAllowed($a['role_id'],'analytics')){http_response_code(403);exit;}
+   require_once __DIR__.'/plugin-runtime.php';
+   session_write_close();
+   TwcRuntime::serveAsset($dir,__DIR__.'/plugins',$asset);exit;
+  }
   // Transitional local adapter: only the verified operational session may enter the official editor.
   $editorReady=is_file($dir.'/tps-editor-enabled')&&!is_link($dir.'/tps-editor-enabled')&&is_file(__DIR__.'/editor/vendor/decap-cms.js');
   if(isset($_GET['editor_api'])||isset($_GET['editor_preview'])){
