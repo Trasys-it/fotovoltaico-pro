@@ -248,3 +248,65 @@ jobs:
             fi
           done
           printf 'Verified %s production URLs.\n' "${#pages[@]}"
+
+  publish-homepage:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish verified homepage to Fotovoltaico Pro production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Fetch verified homepage release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16190132927/zip" > "$RUNNER_TEMP/home-artifact.zip"
+          echo "e915f3c6d680b7311f6ab051bbbbeafe53917f750afc16c62c29937afd8fc6c4  $RUNNER_TEMP/home-artifact.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/home-artifact.zip" -d "$RUNNER_TEMP/home-artifact"
+          unzip -q "$RUNNER_TEMP/home-artifact/fvp-produzione.zip" -d "$RUNNER_TEMP/home-public"
+      - name: Publish homepage only with readback and rollback
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$FTP_SERVER" = ns800.seeoux.com
+          test "$FTP_USERNAME" = deploy-production@fotovoltaicopro.it
+          test -n "$FTP_PASSWORD"
+          cd "$RUNNER_TEMP/home-public"
+          grep -Fq 'fvp-home-20261208' index.html
+          grep -Fq '/configuratore/' index.html
+          grep -Fq '/fcc/index.php' index.html
+          backup="$RUNNER_TEMP/home-backup"
+          mkdir -m 700 "$backup"
+          base="ftp://$FTP_SERVER:21/"
+          ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 15 --max-time 45 --user "$FTP_USERNAME:$FTP_PASSWORD")
+          "${ftp[@]}" --output "$backup/index.html" "${base}index.html"
+          touched=0
+          rollback() {
+            local rc=$?
+            if (( rc != 0 && touched == 1 )); then
+              "${ftp[@]}" --upload-file "$backup/index.html" "${base}index.html" || echo "::error::Homepage rollback failed"
+            fi
+          }
+          trap rollback EXIT
+          while IFS= read -r -d '' asset; do
+            if "${ftp[@]}" --output "$backup/readback" "$base$asset"; then
+              cmp "$asset" "$backup/readback"
+            else
+              test "$?" -eq 78
+              "${ftp[@]}" --ftp-create-dirs --upload-file "$asset" "$base$asset"
+              "${ftp[@]}" --output "$backup/readback" "$base$asset"
+              cmp "$asset" "$backup/readback"
+            fi
+          done < <(find _astro -type f -print0)
+          touched=1
+          "${ftp[@]}" --upload-file index.html "${base}index.html"
+          "${ftp[@]}" --output "$backup/readback" "${base}index.html"
+          cmp index.html "$backup/readback"
+          curl -fsS --max-time 30 --output "$backup/http" "https://fotovoltaicopro.it/?ui=$GITHUB_RUN_ID"
+          grep -Fq 'fvp-home-20261208' "$backup/http"
+          echo "Homepage production publication verified."
