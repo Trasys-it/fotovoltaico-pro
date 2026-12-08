@@ -14,6 +14,12 @@ on:
       - 'scripts/fcc-package-template.mjs'
       - 'astro.config.mjs'
       - 'package*.json'
+  pull_request:
+    branches: [feature/fvp-twc-cutover]
+    paths:
+      - '.github/workflows/fvp-production-package.yml'
+      - 'backend/lead-capture/**'
+      - 'src/pages/richiedi-consulenza/**'
   workflow_dispatch:
     inputs:
       transfer:
@@ -31,6 +37,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Verify both production FTPS connections
+        if: github.event_name != 'pull_request'
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_PRODUCTION_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
@@ -76,6 +83,15 @@ jobs:
           php tests/fcc-access.php
           php tests/fcc-environments.php
           node tests/fcc.mjs
+      - name: Verify TPS Lead Capture with an isolated database
+        run: |
+          sudo systemctl start mysql
+          mysql --user=root --password=root <<'SQL'
+          CREATE DATABASE lead_test CHARACTER SET utf8mb4;
+          CREATE USER 'lead_test'@'localhost' IDENTIFIED BY 'lead_test';
+          GRANT ALL PRIVILEGES ON lead_test.* TO 'lead_test'@'localhost';
+          SQL
+          LEAD_TEST_DSN='mysql:host=localhost;dbname=lead_test;charset=utf8mb4' php tests/lead-capture.php
       - name: Generate and verify editorial seed
         run: |
           node scripts/content-export-md.mjs --out /tmp/content-seed.json
@@ -323,3 +339,23 @@ jobs:
             cmp "$asset" "$backup/http-photo"
           done
           echo "Homepage and all three versioned photographs verified over HTTPS."
+
+  publish-lead-capture:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fvp-produzione
+          path: ${{ runner.temp }}/lead-artifact
+      - name: Publish Lead Capture with FTPS readback and rollback
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
+        run: |
+          unzip -q "$RUNNER_TEMP/lead-artifact/fvp-produzione.zip" -d "$RUNNER_TEMP/lead-public"
+          python3 scripts/publish-lead-capture.py "$RUNNER_TEMP/lead-public"
