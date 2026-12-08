@@ -86,7 +86,7 @@ jobs:
       - name: Verify TPS Lead Capture with an isolated database
         run: |
           sudo systemctl start mysql
-          sudo mysql <<'SQL'
+          mysql --user=root --password=root <<'SQL'
           CREATE DATABASE lead_test CHARACTER SET utf8mb4;
           CREATE USER 'lead_test'@'localhost' IDENTIFIED BY 'lead_test';
           GRANT ALL PRIVILEGES ON lead_test.* TO 'lead_test'@'localhost';
