@@ -89,7 +89,7 @@ jobs:
           npm run build
           node scripts/editor-pages.mjs dist --out /tmp/pages-index.json
           node --input-type=module -e "import fs from 'node:fs';import assert from 'node:assert/strict';const x=JSON.parse(fs.readFileSync('/tmp/content-seed.json')); for(const e of x.collections.blog)assert(fs.existsSync('dist/blog/'+e.id+'/index.html'));"
-          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const imgs=[...new Set(fs.readFileSync("dist/index.html","utf8").match(/\/foto\/[a-z0-9-]+\.webp/g))]; assert.equal(imgs.length,17); for(const img of imgs)assert(fs.statSync("dist"+img).size>0,img);'
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const imgs=[...new Set(fs.readFileSync("dist/index.html","utf8").match(/\/foto\/[a-z0-9-]+\.webp/g))]; assert.equal(imgs.length,18); assert(imgs.includes('/foto/fvp-hero-approvata-v2.webp')); for(const img of imgs)assert(fs.statSync("dist"+img).size>0,img);'
           sh scripts/build-editor.sh "$RUNNER_TEMP/decap"
           test -s "$RUNNER_TEMP/decap/decap-cms.js"
 
@@ -254,7 +254,7 @@ jobs:
           printf 'Verified %s production URLs.\n' "${#pages[@]}"
 
   publish-homepage:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish versioned approved homepage photograph'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish versioned homepage photo with legacy metadata compatibility'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 12

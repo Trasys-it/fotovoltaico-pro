@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import {mkdir,writeFile,readFile,copyFile} from 'node:fs/promises';
 const photos = [
   {
     "name": "fvp-hero-approvata-v2",
@@ -57,4 +57,9 @@ for (const [i,p] of photos.entries()) {
   if(variant.length>budget) throw Error('Variant exceeds budget: '+p.name);
   await writeFile('public/foto/'+p.name+'-'+w+'.webp',variant);
  }
+}
+
+// Preserve historical OG image and existing external references.
+for (const suffix of ['', '-480', '-800']) {
+  await copyFile('public/foto/fvp-hero-approvata-v2'+suffix+'.webp','public/foto/impianto-industriale'+suffix+'.webp');
 }
