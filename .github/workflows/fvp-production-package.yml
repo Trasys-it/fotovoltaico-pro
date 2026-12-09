@@ -21,6 +21,8 @@ on:
       - '.github/workflows/fvp-production-package.yml'
       - 'scripts/publish-lead-capture.py'
       - 'backend/lead-capture/**'
+      - 'backend/operational-workspace*'
+      - 'tests/operational-workspaces.php'
       - 'src/pages/richiedi-consulenza/**'
       - 'src/**'
       - 'backend/content/content-markdown.php'

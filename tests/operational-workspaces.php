@@ -22,6 +22,10 @@ foreach ([
     workspaceCheck(fvpWorkspaceAllowed(['role_id'=>$role], 'tcrm') === $crm, 'CRM role ' . $role);
     workspaceCheck(fvpWorkspaceAllowed(['role_id'=>$role], 'smm') === $smm, 'SMM role ' . $role);
 }
+workspaceCheck(fvpCrmFilters(['stato'=>'qualificato','assegnazione'=>'libero'], true)
+    === ['stato'=>'qualificato','assegnazione'=>'libero'], 'Backoffice filters');
+workspaceCheck(fvpCrmFilters(['stato'=>['nuovo'],'assegnazione'=>'assegnato'], false)
+    === ['stato'=>'','assegnazione'=>''], 'Sales filters');
 if (!getenv('LEAD_TEST_DSN')) {
     echo "Workspace routes and role boundaries OK.\n";
     exit;

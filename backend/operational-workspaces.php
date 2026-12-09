@@ -98,6 +98,16 @@ function fvpCrmUpdate(PDO $db, array $account, array $input): void
     }
 }
 
+function fvpCrmFilters(array $input, bool $canAssign): array
+{
+    $state = $input['stato'] ?? '';
+    $assigned = $input['assegnazione'] ?? '';
+    return [
+        'stato' => is_string($state) && isset(FVP_CRM_STATES[$state]) ? $state : '',
+        'assegnazione' => $canAssign && in_array($assigned, ['libero', 'assegnato'], true) ? $assigned : '',
+    ];
+}
+
 function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): never
 {
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -115,6 +125,9 @@ function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): neve
     $titled = ['tcrm' => 'Trasys CRM', 'smm' => 'Social Media Management'];
     if ($area === 'tcrm') {
         fvpCrmSchema($pdo);
+        $canAssign = fvpCrmCanAssign($account);
+        $filters = fvpCrmFilters($_GET, $canAssign);
+        $pageUrl = static fn(int $number): string => '?' . http_build_query([...array_filter($filters), 'pagina' => $number]);
         if ($method === 'POST') {
             if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
                 http_response_code(403);
@@ -129,10 +142,9 @@ function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): neve
                 http_response_code(403);
                 exit('Richiesta non accessibile.');
             }
-            header('Location: /tcrm/?pagina=' . $page, true, 303);
+            header('Location: /tcrm/' . $pageUrl($page), true, 303);
             exit;
         }
-        $canAssign = fvpCrmCanAssign($account);
         $notice = $_SESSION['crm_notice'] ?? null;
         unset($_SESSION['crm_notice']);
         $staff = [];
@@ -144,11 +156,23 @@ function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): neve
             }
         }
         $offset = ($page - 1) * 25;
+        $conditions = ['l.is_test=0'];
+        $params = [];
+        if (!$canAssign) {
+            $conditions[] = 'a.account_id=?';
+            $params[] = (int) $account['id'];
+        }
+        if ($filters['stato'] !== '') {
+            $conditions[] = 'l.commercial_state=?';
+            $params[] = $filters['stato'];
+        }
+        if ($filters['assegnazione'] !== '') {
+            $conditions[] = $filters['assegnazione'] === 'libero' ? 'a.account_id IS NULL' : 'a.account_id IS NOT NULL';
+        }
         $query = $pdo->prepare("SELECT l.id, l.payload, l.commercial_state, a.account_id FROM fvp_leads l
             LEFT JOIN fvp_crm_assignment a ON a.lead_id=l.id
-            WHERE l.is_test=0" . ($canAssign ? '' : ' AND a.account_id=?') .
-            " ORDER BY l.created_at DESC, l.id DESC LIMIT 26 OFFSET $offset");
-        $query->execute($canAssign ? [] : [(int) $account['id']]);
+            WHERE " . implode(' AND ', $conditions) . " ORDER BY l.created_at DESC, l.id DESC LIMIT 26 OFFSET $offset");
+        $query->execute($params);
         $history = $pdo->prepare('SELECT state, assigned_account, appointment_at, created_at
             FROM fvp_crm_history WHERE lead_id=? ORDER BY id DESC LIMIT 10');
         while ($row = $query->fetch(PDO::FETCH_ASSOC)) {
@@ -158,11 +182,19 @@ function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): neve
         $more = count($rows) > 25;
         $rows = array_slice($rows, 0, 25);
     } else {
-        $query = $pdo->query('SELECT payload FROM fvp_leads WHERE is_test=0 AND created_at >= UTC_TIMESTAMP() - INTERVAL 30 DAY');
-        while ($payload = $query->fetchColumn()) {
-            $data = leadDecode($payload, $key);
+        fvpCrmSchema($pdo);
+        $days = filter_var($_GET['periodo'] ?? 30, FILTER_VALIDATE_INT);
+        if (!in_array($days, [7, 30, 90], true)) $days = 30;
+        $query = $pdo->query("SELECT l.payload, EXISTS (
+                SELECT 1 FROM fvp_crm_history h WHERE h.lead_id=l.id AND h.appointment_at IS NOT NULL
+            ) AS has_appointment
+            FROM fvp_leads l WHERE l.is_test=0 AND l.created_at >= UTC_TIMESTAMP() - INTERVAL $days DAY");
+        while ($record = $query->fetch(PDO::FETCH_ASSOC)) {
+            $data = leadDecode($record['payload'], $key);
             $campaign = $data['campaign']['code'] ?? 'Senza campagna';
-            $rows[$campaign] = ($rows[$campaign] ?? 0) + 1;
+            $rows[$campaign] ??= ['leads' => 0, 'appointments' => 0];
+            ++$rows[$campaign]['leads'];
+            $rows[$campaign]['appointments'] += (int) $record['has_appointment'];
             ++$total;
         }
         ksort($rows);
