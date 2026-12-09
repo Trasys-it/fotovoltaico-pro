@@ -31,7 +31,7 @@ def add_editorial_navigation(page, css, name):
     return page.replace(b"</head>", b"<style>" + css + b"</style></head>", 1)
 
 
-def install(root):
+def install(root, form_only=False):
     host, user = os.environ["FTP_SERVER"], os.environ["FTP_USERNAME"]
     if (host, user) != ("ns800.seeoux.com", f"deploy-production@{HOST}"):
         raise ValueError("Unexpected production FTPS destination")
@@ -39,11 +39,14 @@ def install(root):
     added_pages = ["richiedi-consulenza/index.html"]
     blog = ["blog/index.html", *sorted(path.relative_to(root).as_posix() for path in (root / "blog").glob("*/index.html"))]
     pages = ["privacy/index.html", "configuratore/index.html", *blog, "sitemap.xml", "index.html"]
+    if form_only:
+        blog = []
+        pages = []
     backend = [f"backend/lead-capture/{name}.php" for name in ("core", "bootstrap", "delivery", "worker", "submit")]
     files = sorted((root / "_astro").glob("*"))
     assets = [path.relative_to(root).as_posix() for path in files if path.is_file()]
     changes = {name: (root / name).read_bytes() for name in [*assets, *backend, *added_pages, *pages]}
-    if b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]:
+    if not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
         raise ValueError("Homepage or calculator regression in package")
 
     with FTP_TLS(context=ssl.create_default_context(), timeout=30) as ftp:
@@ -84,7 +87,7 @@ def install(root):
                 raise
 
         backup = {name: read(name, name not in pages) for name in changes}
-        if b'fvp-home-20261208' not in backup["index.html"]:
+        if not form_only and b'fvp-home-20261208' not in backup["index.html"]:
             raise ValueError("Unexpected live homepage version")
         # Keep editorial content already published from the TPS editor.
         css = Path("src/styles/lead-capture.css").read_bytes()
@@ -105,11 +108,14 @@ def install(root):
                     readiness = json.loads(live(name))
                     if readiness.get("noticeVersion") != VERSION or not readiness.get("csrf"):
                         raise RuntimeError("Lead Capture storage readiness failed")
-            for path, marker in [
+            public_checks = [
                 ("", b"origine=homepage"), ("privacy/", b'id="lead-capture"'),
                 ("configuratore/", b"origine=fcc"), ("richiedi-consulenza/", b'id="lead-form"'),
                 ("sitemap.xml", b"richiedi-consulenza/"), ("blog/", b"origine=topbar"),
-            ]:
+            ]
+            if form_only:
+                public_checks = [("richiedi-consulenza/", b'id="lead-form"')]
+            for path, marker in public_checks:
                 if marker not in live(path):
                     raise RuntimeError("Production HTTP check failed for /" + path)
         except Exception:
@@ -126,4 +132,4 @@ def install(root):
 
 
 if __name__ == "__main__":
-    install(Path(sys.argv[1]))
+    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:])
