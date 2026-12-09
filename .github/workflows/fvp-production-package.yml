@@ -98,7 +98,9 @@ jobs:
           CREATE USER 'lead_test'@'localhost' IDENTIFIED BY 'lead_test';
           GRANT ALL PRIVILEGES ON lead_test.* TO 'lead_test'@'localhost';
           SQL
-          LEAD_TEST_DSN='mysql:host=localhost;dbname=lead_test;charset=utf8mb4' php tests/lead-capture.php
+          export LEAD_TEST_DSN='mysql:host=localhost;dbname=lead_test;charset=utf8mb4'
+          php tests/lead-capture.php
+          php tests/operational-workspaces.php
       - name: Generate and verify editorial seed
         run: |
           node scripts/content-export-md.mjs --out /tmp/content-seed.json
@@ -348,7 +350,7 @@ jobs:
           echo "Homepage and all three versioned photographs verified over HTTPS."
 
   publish-lead-capture:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && (github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production' || github.event.head_commit.message == 'Publish Fotovoltaico Pro social campaign attribution')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && (github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production' || github.event.head_commit.message == 'Publish Fotovoltaico Pro social campaign attribution' || github.event.head_commit.message == 'Publish Fotovoltaico Pro CRM and SMM workspaces')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -368,5 +370,7 @@ jobs:
           options=()
           if [[ "$(git log -1 --format=%s)" == 'Publish Fotovoltaico Pro social campaign attribution' ]]; then
             options+=(--form-only)
+          elif [[ "$(git log -1 --format=%s)" == 'Publish Fotovoltaico Pro CRM and SMM workspaces' ]]; then
+            options+=(--workspaces)
           fi
           python3 scripts/publish-lead-capture.py "$RUNNER_TEMP/lead-public" "${options[@]}"

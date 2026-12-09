@@ -7,7 +7,8 @@ import ssl
 import sys
 from ftplib import FTP_TLS, error_perm
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, build_opener, urlopen
 
 HOST = "fotovoltaicopro.it"
 VERSION = "lead-1.0"
@@ -31,7 +32,25 @@ def add_editorial_navigation(page, css, name):
     return page.replace(b"</head>", b"<style>" + css + b"</style></head>", 1)
 
 
-def install(root, form_only=False):
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def verify_workspace(area):
+    opener = build_opener(NoRedirect())
+    try:
+        opener.open(f"https://{HOST}/{area}/?release={os.environ['GITHUB_RUN_ID']}", timeout=25).close()
+    except HTTPError as error:
+        with error:
+            if (error.code == 303 and error.headers.get("Location") == f"/backend/?ritorno={area}"
+                    and "no-store" in error.headers.get("Cache-Control", "")
+                    and "noindex" in error.headers.get("X-Robots-Tag", "")):
+                return
+    raise RuntimeError(f"Anonymous access gate failed for /{area}/")
+
+
+def install(root, form_only=False, workspaces=False):
     host, user = os.environ["FTP_SERVER"], os.environ["FTP_USERNAME"]
     if (host, user) != ("ns800.seeoux.com", f"deploy-production@{HOST}"):
         raise ValueError("Unexpected production FTPS destination")
@@ -45,8 +64,18 @@ def install(root, form_only=False):
     backend = [f"backend/lead-capture/{name}.php" for name in ("core", "bootstrap", "delivery", "worker", "submit")]
     files = sorted((root / "_astro").glob("*"))
     assets = [path.relative_to(root).as_posix() for path in files if path.is_file()]
+    directories = ("backend/lead-capture", "richiedi-consulenza")
+    if workspaces:
+        directories = ("tcrm", "smm")
+        blog, pages, assets, added_pages = [], [], [], []
+        backend = [
+            "backend/operational-workspaces.php", "backend/operational-workspace-view.php",
+            "backend/operational-workspaces.css", "backend/rbac-core.php",
+            "backend/operational-view.php", "backend/operational-auth.php",
+            "backend/index.php", "tcrm/index.php", "smm/index.php",
+        ]
     changes = {name: (root / name).read_bytes() for name in [*assets, *backend, *added_pages, *pages]}
-    if not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
+    if not workspaces and not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
         raise ValueError("Homepage or calculator regression in package")
 
     with FTP_TLS(context=ssl.create_default_context(), timeout=30) as ftp:
@@ -64,7 +93,7 @@ def install(root, form_only=False):
                 raise
             return result.getvalue()
 
-        for directory in ("backend/lead-capture", "richiedi-consulenza"):
+        for directory in directories:
             try:
                 ftp.mkd(directory)
             except error_perm:
@@ -87,7 +116,7 @@ def install(root, form_only=False):
                 raise
 
         backup = {name: read(name, name not in pages) for name in changes}
-        if not form_only and b'fvp-home-20261208' not in backup["index.html"]:
+        if not workspaces and not form_only and b'fvp-home-20261208' not in backup["index.html"]:
             raise ValueError("Unexpected live homepage version")
         # Keep editorial content already published from the TPS editor.
         css = Path("src/styles/lead-capture.css").read_bytes()
@@ -104,7 +133,7 @@ def install(root, form_only=False):
                 touched.append(name)
                 if read(name) != value:
                     raise RuntimeError("FTPS verification failed for " + name)
-                if name == backend[-1]:
+                if not workspaces and name == backend[-1]:
                     readiness = json.loads(live(name))
                     if readiness.get("noticeVersion") != VERSION or not readiness.get("csrf"):
                         raise RuntimeError("Lead Capture storage readiness failed")
@@ -115,6 +144,10 @@ def install(root, form_only=False):
             ]
             if form_only:
                 public_checks = [("richiedi-consulenza/", b'id="lead-form"')]
+            if workspaces:
+                public_checks = []
+                for area in ("tcrm", "smm"):
+                    verify_workspace(area)
             for path, marker in public_checks:
                 if marker not in live(path):
                     raise RuntimeError("Production HTTP check failed for /" + path)
@@ -128,8 +161,8 @@ def install(root, form_only=False):
                 except Exception:
                     print("::error::Rollback failed for " + name, file=sys.stderr)
             raise
-    print("Lead Capture overlay and production HTTP checks passed.")
+    print("Production overlay and HTTP checks passed.")
 
 
 if __name__ == "__main__":
-    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:])
+    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:], workspaces="--workspaces" in sys.argv[2:])

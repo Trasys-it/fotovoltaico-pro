@@ -51,12 +51,12 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)||!staffSessionCheck($pdo,$a,$_SESSION['staff_session']??null)){$reset();$safe();}
   if($workspace!==null){
-   if(!fvpWorkspaceAllowed($a)){http_response_code(403);exit('Area non autorizzata.');}
-   fvpWorkspace($pdo,$dir,$workspace);
+   if(!fvpWorkspaceAllowed($a,$workspace)){http_response_code(403);exit('Area non autorizzata.');}
+   fvpWorkspace($pdo,$dir,$workspace,$a);
   }
   if($method==='GET'&&($return=fvpWorkspacePath($_SESSION['workspace_return']??null))!==null){
    unset($_SESSION['workspace_return']);
-   if(fvpWorkspaceAllowed($a)){header('Location: '.$return,true,303);exit;}
+   if(fvpWorkspaceAllowed($a,trim($return,'/'))){header('Location: '.$return,true,303);exit;}
   }
   // Serve the SEO Manager stylesheet to authorized operational sessions.
   if($method==='GET'&&isset($_GET['plugin_asset'])){
@@ -205,7 +205,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
   if($step!==null&&staffEnabled($a)&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))){
    $q=$pdo->prepare('UPDATE twc_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
-   if($q->rowCount()===1){$return=fvpWorkspacePath($_SESSION['workspace_return']??null);$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);$_SESSION['staff_session']=staffSessionRegister($pdo,$a);auditEvent($pdo,'operational_login','success');if($return!==null&&fvpWorkspaceAllowed($a)){header('Location: '.$return,true,303);exit;}$safe();}
+   if($q->rowCount()===1){$return=fvpWorkspacePath($_SESSION['workspace_return']??null);$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);$_SESSION['staff_session']=staffSessionRegister($pdo,$a);auditEvent($pdo,'operational_login','success');if($return!==null&&fvpWorkspaceAllowed($a,trim($return,'/'))){header('Location: '.$return,true,303);exit;}$safe();}
   }
   auditEvent($pdo,'operational_login','failure');$_SESSION['auth_error']=true;$_SESSION['activation_error']='Autenticazione errata.';$safe();
  }
