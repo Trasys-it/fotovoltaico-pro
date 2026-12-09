@@ -136,7 +136,27 @@ function leadLimit(PDO $db, string $ip, string $key): bool
     return (int)$query->fetchColumn() <= 8;
 }
 
-function leadAccept(PDO $db, array $fields, string $source, string $request, string $key, bool $crm, bool $test = false): array
+/**
+ * Campaigns are public codes controlled by Fotovoltaico Pro.
+ * Never persist arbitrary URL values or platform visitor identifiers.
+ */
+function leadCampaign(mixed $code): ?array
+{
+    if (!is_string($code)) return null;
+    $channels = [
+        'li-bolletta' => ['linkedin', 'organic'],
+        'fb-autoconsumo' => ['facebook', 'organic'],
+        'ig-tetto' => ['instagram', 'organic'],
+        'li-bolletta-ads' => ['linkedin', 'paid'],
+        'fb-autoconsumo-ads' => ['facebook', 'paid'],
+        'ig-tetto-ads' => ['instagram', 'paid'],
+    ];
+    if (!isset($channels[$code])) return null;
+    [$channel, $medium] = $channels[$code];
+    return ['code' => $code, 'channel' => $channel, 'medium' => $medium];
+}
+
+function leadAccept(PDO $db, array $fields, string $source, string $request, string $key, bool $crm, bool $test = false, ?array $campaign = null): array
 {
     $fingerprint = hash_hmac('sha256', leadJson($fields), $key);
     $lock = 'fvp:lead:' . substr($fingerprint, 0, 48);
@@ -157,6 +177,7 @@ function leadAccept(PDO $db, array $fields, string $source, string $request, str
             ...$fields,
             'privacy' => ['notice_version' => LEAD_NOTICE, 'acknowledged_at' => $date],
         ];
+        if ($campaign !== null) $payload['campaign'] = $campaign;
         $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $encrypted = $nonce . sodium_crypto_secretbox(leadJson($payload), $nonce, $key);
         $query = $db->prepare('INSERT INTO fvp_leads

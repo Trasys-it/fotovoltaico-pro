@@ -15,6 +15,8 @@ $input = [
     'privacy' => 'yes', 'sector' => 'industria', 'notes' => "Nota\nsintetica",
 ];
 $fields = leadPayload($input);
+check(leadCampaign('li-bolletta-ads') === ['code'=>'li-bolletta-ads', 'channel'=>'linkedin', 'medium'=>'paid'], 'campaign mapping');
+check(leadCampaign('test@example.invalid') === null && leadCampaign(['li-bolletta']) === null, 'reject arbitrary attribution');
 check($fields['company']['vat_number'] === '00123000000', 'VAT zeroes');
 check($fields['company']['province'] === 'BG', 'province normalization');
 check($fields['contact']['role'] === null, 'optional role');
@@ -40,7 +42,7 @@ if (getenv('LEAD_TEST_DSN')) {
     leadSchema($db);
     $key = random_bytes(32);
     $request = bin2hex(random_bytes(32));
-    [$id, $new] = leadAccept($db, $fields, 'fcc', $request, $key, false, true);
+    [$id, $new] = leadAccept($db, $fields, 'fcc', $request, $key, false, true, leadCampaign('li-bolletta'));
     check($new, 'stored');
     check(leadAccept($db, $fields, 'fcc', $request, $key, false) === [$id, false], 'request replay');
     check(leadAccept($db, $fields, 'homepage', bin2hex(random_bytes(32)), $key, false) === [$id, false], 'payload deduplication');
@@ -49,6 +51,7 @@ if (getenv('LEAD_TEST_DSN')) {
     $row = $query->fetch(PDO::FETCH_ASSOC);
     check($row['crm_state'] === 'disabled' && (int)$row['is_test'] === 1, 'test lead CRM exclusion');
     check(!str_contains($row['payload'], $input['email']), 'encrypted payload');
+    check(leadDecode($row['payload'], $key)['campaign']['code'] === 'li-bolletta', 'campaign persistence');
     check(leadDecode($row['payload'], $key)['privacy']['notice_version'] === LEAD_NOTICE, 'privacy version');
     $fail = static function (): never { throw new RuntimeException('synthetic SMTP failure'); };
     check(leadDeliver($db, $id, 'smtp', $key, $fail) === 'pending', 'retry scheduled');

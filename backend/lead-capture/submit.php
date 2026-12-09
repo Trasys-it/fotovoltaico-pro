@@ -82,7 +82,7 @@ try {
     }
     $test = $fields['company']['name'] === 'TEST Fotovoltaico Pro'
         && $fields['contact']['email'] === 'test@example.invalid';
-    [$id, $new] = leadAccept($db, $fields, is_string($origin) ? $origin : '', $request, $key, $crmEnabled, $test);
+    [$id, $new] = leadAccept($db, $fields, is_string($origin) ? $origin : '', $request, $key, $crmEnabled, $test, leadCampaign($data['campaign'] ?? null));
     try {
         leadDeliver($db, $id, 'smtp', $key, static function (array $payload, bool $isTest) use ($dir, $key): string {
             leadEmail($payload, $isTest, leadSmtp($dir, $key));

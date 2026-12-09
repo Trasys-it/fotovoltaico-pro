@@ -345,7 +345,7 @@ jobs:
           echo "Homepage and all three versioned photographs verified over HTTPS."
 
   publish-lead-capture:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && (github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production' || github.event.head_commit.message == 'Publish Fotovoltaico Pro social campaign attribution')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -362,4 +362,8 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
         run: |
           unzip -q "$RUNNER_TEMP/lead-artifact/fvp-produzione.zip" -d "$RUNNER_TEMP/lead-public"
-          python3 scripts/publish-lead-capture.py "$RUNNER_TEMP/lead-public"
+          options=()
+          if [[ "$(git log -1 --format=%s)" == 'Publish Fotovoltaico Pro social campaign attribution' ]]; then
+            options+=(--form-only)
+          fi
+          python3 scripts/publish-lead-capture.py "$RUNNER_TEMP/lead-public" "${options[@]}"
