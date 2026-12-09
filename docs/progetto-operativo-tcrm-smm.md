@@ -30,3 +30,9 @@ La release 1cdb073 offre accesso TPS condiviso, consultazione di richieste acqui
 | D | Connettori e verifica operativa | Gli account reali restituiscono metriche per campagna e data. I totali sono confrontati con Ads Manager. Il funnel viene verificato prima di attivare il budget. |
 
 Controlli trasversali: sessione TPS condivisa, revoca e logout, autorizzazioni a livello di singolo lead, form pubblico compatibile, schermate utilizzabili su mobile, importazioni isolate, verifiche GitHub prima delle release LIVE. Le utenze nominative vengono invitate quando sono disponibili i destinatari.
+
+## Primi ingressi del funnel
+
+- Form di Fotovoltaico Pro: richiesta diretta nella coda CRM, con attribuzione alla campagna quando il link contiene un codice censito.
+- Moduli nativi delle campagne: import CSV normalizzato in `/tcrm/` riservato ad AO e Backoffice. Intestazione: `campaign,provider_lead_id,submitted_at,privacy_notice,privacy,company,municipality,province,full_name,email,phone`. Usare un codice pubblicitario censito, la data originale in ISO 8601 con offset, il riferimento all’informativa di origine e la conferma della richiesta di ricontatto. Il file viene validato prima di scrivere. Se l'archivio diventa indisponibile a metà di un import, ripetere lo stesso file: gli identificativi della piattaforma già acquisiti vengono riconosciuti.
+- I due ingressi confluiscono nelle stesse assegnazioni, storico e aggregazioni. L'import CSV alimenta direttamente il CRM e non notifica nuovamente ciascun contatto. L'acquisizione automatica resta subordinata agli account social, alle autorizzazioni e al collaudo con le rispettive piattaforme.

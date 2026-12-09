@@ -156,9 +156,9 @@ function leadCampaign(mixed $code): ?array
     return ['code' => $code, 'channel' => $channel, 'medium' => $medium];
 }
 
-function leadAccept(PDO $db, array $fields, string $source, string $request, string $key, bool $crm, bool $test = false, ?array $campaign = null): array
+function leadAccept(PDO $db, array $fields, string $source, string $request, string $key, bool $crm, bool $test = false, ?array $campaign = null, ?array $acquisition = null): array
 {
-    $fingerprint = hash_hmac('sha256', leadJson($fields), $key);
+    $fingerprint = hash_hmac('sha256', $acquisition === null ? leadJson($fields) : 'native:' . $request, $key);
     $lock = 'fvp:lead:' . substr($fingerprint, 0, 48);
     if (!leadLock($db, $lock, 5)) throw new RuntimeException('lead contention');
     try {
@@ -169,7 +169,7 @@ function leadAccept(PDO $db, array $fields, string $source, string $request, str
         if (is_string($existing)) return [$existing, false];
 
         $id = leadUuid();
-        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $now = $acquisition['date'] ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $date = $now->format(DATE_ATOM);
         $payload = [
             'schema_version' => '1.0', 'external_id' => $id, 'source' => 'fotovoltaicopro.it',
@@ -178,12 +178,16 @@ function leadAccept(PDO $db, array $fields, string $source, string $request, str
             'privacy' => ['notice_version' => LEAD_NOTICE, 'acknowledged_at' => $date],
         ];
         if ($campaign !== null) $payload['campaign'] = $campaign;
+        if ($acquisition !== null) {
+            $payload['source_page'] = 'native_form';
+            $payload['privacy'] = ['notice_version' => $acquisition['notice'], 'acknowledged_at' => $date];
+        }
         $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $encrypted = $nonce . sodium_crypto_secretbox(leadJson($payload), $nonce, $key);
         $query = $db->prepare('INSERT INTO fvp_leads
-            (id, created_at, source_page, payload, fingerprint, request_key, crm_state, is_test) VALUES (?,?,?,?,?,?,?,?)');
+            (id, created_at, source_page, payload, fingerprint, request_key, crm_state, is_test, smtp_state) VALUES (?,?,?,?,?,?,?,?,?)');
         try {
-            $query->execute([$id, $now->format('Y-m-d H:i:s'), $payload['source_page'], $encrypted, $fingerprint, $request, $crm && !$test ? 'pending' : 'disabled', (int)$test]);
+            $query->execute([$id, $now->format('Y-m-d H:i:s'), $payload['source_page'], $encrypted, $fingerprint, $request, $crm && !$test ? 'pending' : 'disabled', (int)$test, $acquisition === null ? 'pending' : 'disabled']);
         } catch (PDOException $error) {
             if ((int)($error->errorInfo[1] ?? 0) !== 1062) throw $error;
             $query = $db->prepare('SELECT id FROM fvp_leads WHERE request_key = ?');

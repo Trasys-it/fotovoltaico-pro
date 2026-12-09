@@ -102,8 +102,10 @@ function fvpCrmFilters(array $input, bool $canAssign): array
 {
     $state = $input['stato'] ?? '';
     $assigned = $input['assegnazione'] ?? '';
+    $entry = $input['ingresso'] ?? '';
     return [
         'stato' => is_string($state) && isset(FVP_CRM_STATES[$state]) ? $state : '',
+        'ingresso' => in_array($entry, ['sito', 'campagna'], true) ? $entry : '',
         'assegnazione' => $canAssign && in_array($assigned, ['libero', 'assegnato'], true) ? $assigned : '',
     ];
 }
@@ -134,8 +136,26 @@ function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): neve
                 exit('Operazione non autorizzata.');
             }
             try {
-                fvpCrmUpdate($pdo, $account, $_POST);
-                $_SESSION['crm_notice'] = 'Richiesta aggiornata.';
+                if (($_POST['action'] ?? '') === 'import_native') {
+                    if (!$canAssign) throw new DomainException();
+                    $file = $_FILES['leads'] ?? [];
+                    if (($file['error'] ?? null) !== UPLOAD_ERR_OK || ($file['size'] ?? 0) > 500000
+                        || !is_uploaded_file($file['tmp_name'])) {
+                        throw new InvalidArgumentException('Seleziona un CSV valido, fino a 500 kB.');
+                    }
+                    require_once __DIR__ . '/operational-lead-import.php';
+                    $csv = fopen($file['tmp_name'], 'rb');
+                    if ($csv === false) throw new InvalidArgumentException('Il file non è leggibile.');
+                    try {
+                        [$added, $duplicates] = fvpNativeLeadImport($pdo, $key, $csv);
+                    } finally {
+                        fclose($csv);
+                    }
+                    $_SESSION['crm_notice'] = "$added richieste importate, $duplicates già presenti.";
+                } else {
+                    fvpCrmUpdate($pdo, $account, $_POST);
+                    $_SESSION['crm_notice'] = 'Richiesta aggiornata.';
+                }
             } catch (InvalidArgumentException $error) {
                 $_SESSION['crm_notice'] = $error->getMessage();
             } catch (DomainException $error) {
@@ -166,6 +186,10 @@ function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): neve
             $conditions[] = 'l.commercial_state=?';
             $params[] = $filters['stato'];
         }
+        if ($filters['ingresso'] !== '') {
+            $conditions[] = $filters['ingresso'] === 'campagna'
+                ? "l.source_page='native_form'" : "l.source_page<>'native_form'";
+        }
         if ($filters['assegnazione'] !== '') {
             $conditions[] = $filters['assegnazione'] === 'libero' ? 'a.account_id IS NULL' : 'a.account_id IS NOT NULL';
         }
@@ -192,8 +216,9 @@ function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): neve
         while ($record = $query->fetch(PDO::FETCH_ASSOC)) {
             $data = leadDecode($record['payload'], $key);
             $campaign = $data['campaign']['code'] ?? 'Senza campagna';
-            $rows[$campaign] ??= ['leads' => 0, 'appointments' => 0];
+            $rows[$campaign] ??= ['leads' => 0, 'native' => 0, 'appointments' => 0];
             ++$rows[$campaign]['leads'];
+            $rows[$campaign]['native'] += (int) (($data['source_page'] ?? '') === 'native_form');
             $rows[$campaign]['appointments'] += (int) $record['has_appointment'];
             ++$total;
         }
