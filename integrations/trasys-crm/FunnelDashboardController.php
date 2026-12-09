@@ -27,6 +27,7 @@ final class FunnelDashboardController
             ->selectRaw('campaign_code, SUM(impressions) AS impressions, SUM(clicks) AS clicks, SUM(spend_cents) AS spend, MAX(imported_at) AS imported_at')
             ->groupBy('campaign_code')->get()->keyBy('campaign_code');
 
+        $budgets = DB::table('trasys_campaign_budgets')->get()->keyBy('campaign_code');
         $rows = [];
         foreach ($campaign as $code => $label) {
             $leads = (int) $site->firstWhere('campaign_code', $code)?->leads;
@@ -34,6 +35,7 @@ final class FunnelDashboardController
             $rows[] = [
                 'label' => $label,
                 'leads' => $leads,
+                'budget' => $budgets->get($code),
                 'impressions' => $report?->impressions,
                 'clicks' => $report?->clicks,
                 'spend' => $report === null ? null : (int) $report->spend,

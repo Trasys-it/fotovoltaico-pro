@@ -24,14 +24,19 @@
       <table>
         <caption id="campaigns">Acquisizione per campagna</caption>
         <thead><tr>
-          <th scope="col">Campagna</th><th scope="col">Lead</th><th scope="col">Impression</th>
+          <th scope="col">Campagna</th><th scope="col">Budget pianificato</th><th scope="col">Lead</th><th scope="col">Impression</th>
           <th scope="col">Clic</th><th scope="col">Spesa</th><th scope="col">Costo per lead</th>
           <th scope="col">Ultimo import (UTC)</th>
         </tr></thead>
         <tbody>
         @foreach($rows as $row)
           <tr>
-            <th scope="row">{{ $row['label'] }}</th><td>{{ $row['leads'] }}</td>
+            <th scope="row">{{ $row['label'] }}</th>
+            <td>@if($row['budget'] !== null)
+              {{ number_format($row['budget']->budget_cents / 100, 2, ',', '.') }} €<br>
+              {{ $row['budget']->starts_on }} – {{ $row['budget']->ends_on }}
+            @else — @endif</td>
+            <td>{{ $row['leads'] }}</td>
             <td>{{ $row['impressions'] ?? '—' }}</td><td>{{ $row['clicks'] ?? '—' }}</td>
             <td>{{ $row['spend'] === null ? '—' : number_format($row['spend'] / 100, 2, ',', '.') . ' €' }}</td>
             <td>{{ $row['cpl'] === null ? '—' : number_format($row['cpl'] / 100, 2, ',', '.') . ' €' }}</td>

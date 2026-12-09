@@ -16,3 +16,11 @@ Copiare `FunnelDashboardController.php` in `app/Http/Controllers/`, `trasys-funn
 Il cruscotto aggrega i lead acquisiti dal sito negli ultimi 30 giorni. La tabella pubblicitaria attende l'import per giorno e codice campagna. I dati monetari sono in centesimi di EUR e devono essere già normalizzati. Il codice del sito identifica un solo insieme di metriche per giorno. Importare una fotografia giornaliera tramite upsert per evitare doppi conteggi. Le integrazioni automatiche Meta e LinkedIn vanno collaudate con gli account autorizzati.
 
 Per il primo collaudo usare `php artisan trasys:funnel-import /percorso/privato/metriche.csv` dopo aver copiato il comando in `app/Console/Commands/`. L'intestazione è `campaign_code,day,impressions,clicks,spend_cents`. Usare un unico totale per giorno UTC e codice, con valuta EUR. Il comando valida tutto il file prima di aggiornare le righe e non modifica gli account pubblicitari.
+
+## Lettura API in sola lettura
+
+Copiare `SyncFunnelMetrics.php` in `app/Console/Commands/`. Configurare lato server versioni API abilitate, credenziali di sola lettura e identificativi campagna in `trasys-intake.php`. Per LinkedIn usare un account confermato in EUR. Per Meta collaudare un account in EUR con giorno di reporting UTC prima di confrontare i totali con i lead UTC. Eseguire `php artisan trasys:funnel-sync meta YYYY-MM-DD` o `php artisan trasys:funnel-sync linkedin YYYY-MM-DD` per un giorno concluso. Le sincronizzazioni scrivono soltanto nel database CRM. Un report assente lascia il dato indisponibile. Gli account reali richiedono un collaudo con i permessi e la versione effettivamente assegnati.
+
+## Budget pianificato
+
+Copiare `SetFunnelBudget.php` in `app/Console/Commands/` e anche la terza migrazione in `database/migrations/`. Impostare il budget di pianificazione con `php artisan trasys:funnel-budget codice YYYY-MM-DD YYYY-MM-DD centesimi`. Il cruscotto mostra il budget con le date che lo delimitano accanto alla spesa del periodo del report. Non attiva campagne e non modifica il budget negli account Meta o LinkedIn.

@@ -80,8 +80,38 @@ try {
     if ($error->getStatusCode() !== 403) throw $error;
 }
 auth()->guard('user')->loginUsingId((int) config('trasys-intake.owner'));
+if (Illuminate\Support\Facades\Artisan::call('trasys:funnel-budget', [
+    'campaign' => 'li-bolletta', 'starts' => now('UTC')->toDateString(),
+    'ends' => now('UTC')->addDays(29)->toDateString(), 'cents' => '30000',
+]) !== 0) throw new RuntimeException('Budget configuration failed.');
 $view = (new FunnelDashboardController())()->render();
-if (!str_contains($view, 'LinkedIn · Bolletta') || !str_contains($view, '12,00 €')) {
+if (!str_contains($view, 'LinkedIn · Bolletta') || !str_contains($view, '12,00 €') || !str_contains($view, '300,00 €')) {
     throw new RuntimeException('Expected dashboard totals missing.');
 }
 echo "Authenticated acquisition, replay, campaign import and dashboard checks passed.\n";
+
+config([
+    'trasys-intake.providers.meta' => ['token' => 'fake-meta-test', 'version' => 'v27.0', 'campaigns' => ['fb-autoconsumo-ads' => '123']],
+    'trasys-intake.providers.linkedin' => ['token' => 'fake-linkedin-test', 'version' => '202610', 'currency' => 'EUR', 'campaigns' => ['li-bolletta-ads' => '456']],
+]);
+$reportDay = now('UTC')->subDay()->toDateString();
+Illuminate\Support\Facades\Http::preventStrayRequests();
+Illuminate\Support\Facades\Http::fake([
+    'https://graph.facebook.com/*' => Illuminate\Support\Facades\Http::response(['data' => [
+        ['publisher_platform' => 'facebook', 'account_currency' => 'EUR', 'date_start' => $reportDay, 'date_stop' => $reportDay, 'impressions' => '200', 'clicks' => '10', 'spend' => '24.01'],
+        ['publisher_platform' => 'instagram', 'account_currency' => 'EUR', 'date_start' => $reportDay, 'date_stop' => $reportDay, 'impressions' => '400', 'clicks' => '20', 'spend' => '48.00'],
+    ]]),
+    'https://api.linkedin.com/*' => Illuminate\Support\Facades\Http::response(['elements' => [
+        ['impressions' => 100, 'clicks' => 2, 'costInLocalCurrency' => '19.999'],
+    ]]),
+]);
+foreach (['meta', 'linkedin', 'meta'] as $provider) {
+    if (Illuminate\Support\Facades\Artisan::call('trasys:funnel-sync', ['provider' => $provider, 'day' => $reportDay]) !== 0) {
+        throw new RuntimeException('Mock campaign sync failed.');
+    }
+}
+$rows = DB::table('trasys_campaign_daily')->where('day', $reportDay)->pluck('spend_cents', 'campaign_code');
+if ($rows->count() !== 2 || (int) $rows['fb-autoconsumo-ads'] !== 2401 || (int) $rows['li-bolletta-ads'] !== 2000) {
+    throw new RuntimeException('Campaign API normalization mismatch.');
+}
+echo "Meta and LinkedIn read-only synchronization checked with mock responses.\n";

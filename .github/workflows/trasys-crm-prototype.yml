@@ -25,6 +25,8 @@ jobs:
           cp integrations/trasys-crm/*Controller.php krayin-test/app/Http/Controllers/
           mkdir -p krayin-test/app/Console/Commands
           cp integrations/trasys-crm/ImportFunnelMetrics.php krayin-test/app/Console/Commands/
+          cp integrations/trasys-crm/SyncFunnelMetrics.php krayin-test/app/Console/Commands/
+          cp integrations/trasys-crm/SetFunnelBudget.php krayin-test/app/Console/Commands/
           cp integrations/trasys-crm/2026*.php krayin-test/database/migrations/
           cp integrations/trasys-crm/trasys-intake.php krayin-test/config/
           cp integrations/trasys-crm/trasys-funnel.blade.php krayin-test/resources/views/
