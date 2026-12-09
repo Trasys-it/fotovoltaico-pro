@@ -29,7 +29,11 @@ function fvpOperationalUser(array $account):array{
 }
 function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  $method=$_SERVER['REQUEST_METHOD']??'GET';$act=$_POST['action']??null;
- $safe=function():void{header('Location: ./',true,303);exit;};
+ $workspace=defined('FVP_WORKSPACE')?FVP_WORKSPACE:null;
+ $safe=function()use($workspace):void{header('Location: '.($workspace!==null?'/backend/?ritorno='.$workspace:'./'),true,303);exit;};
+ if($workspace===null&&$method==='GET'&&fvpWorkspacePath($_GET['ritorno']??null)!==null){
+  $_SESSION['workspace_return']=$_GET['ritorno'];
+ }
  $reset=function()use($pdo):void{if(isset($_SESSION['operational_id']))staffSessionDrop($pdo,(int)$_SESSION['operational_id'],$_SESSION['staff_session']??null);$_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];};
  if($method==='GET'&&isset($_GET['invite'])){
   $token=$_GET['invite'];$hash=is_string($token)&&preg_match('/^[a-f0-9]{64}$/D',$token)?hash('sha256',$token):'';
@@ -46,6 +50,14 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
  if(isset($_SESSION['operational_id'])){
   $a=operationalFind($pdo,(int)$_SESSION['operational_id']);
   if(!$a||!operationalSessionValid($a,$_SESSION)||!staffSessionCheck($pdo,$a,$_SESSION['staff_session']??null)){$reset();$safe();}
+  if($workspace!==null){
+   if(!fvpWorkspaceAllowed($a)){http_response_code(403);exit('Area non autorizzata.');}
+   fvpWorkspace($pdo,$dir,$workspace);
+  }
+  if($method==='GET'&&($return=fvpWorkspacePath($_SESSION['workspace_return']??null))!==null){
+   unset($_SESSION['workspace_return']);
+   if(fvpWorkspaceAllowed($a)){header('Location: '.$return,true,303);exit;}
+  }
   // Serve the SEO Manager stylesheet to authorized operational sessions.
   if($method==='GET'&&isset($_GET['plugin_asset'])){
    $asset=$_GET['plugin_asset'];
@@ -193,7 +205,7 @@ function operationalDispatch(PDO $pdo,string $dir,array $admin):void{
   $step=is_string($pw)&&strlen($pw)<=256&&is_string($otp)&&password_verify($pw,$a['password_hash'])?otpStep(unseal($a['totp_cipher'],keyRead($dir)),$otp,(int)$a['last_step']):null;
   if($step!==null&&staffEnabled($a)&&($a['role_id']==='operational_admin'||ordinaryRole($a['role_id']))){
    $q=$pdo->prepare('UPDATE twc_operational_auth SET last_step=? WHERE account_id=? AND last_step<? AND BINARY password_hash=BINARY ? AND BINARY totp_cipher=BINARY ?');$q->execute([$step,$a['id'],$step,$a['password_hash'],$a['totp_cipher']]);
-   if($q->rowCount()===1){$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);$_SESSION['staff_session']=staffSessionRegister($pdo,$a);auditEvent($pdo,'operational_login','success');$safe();}
+   if($q->rowCount()===1){$return=fvpWorkspacePath($_SESSION['workspace_return']??null);$reset();$_SESSION['operational_id']=(int)$a['id'];$_SESSION['operational_fingerprint']=operationalFingerprint($a);$_SESSION['staff_session']=staffSessionRegister($pdo,$a);auditEvent($pdo,'operational_login','success');if($return!==null&&fvpWorkspaceAllowed($a)){header('Location: '.$return,true,303);exit;}$safe();}
   }
   auditEvent($pdo,'operational_login','failure');$_SESSION['auth_error']=true;$_SESSION['activation_error']='Autenticazione errata.';$safe();
  }
