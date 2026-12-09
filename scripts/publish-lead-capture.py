@@ -50,7 +50,7 @@ def verify_workspace(area):
     raise RuntimeError(f"Anonymous access gate failed for /{area}/")
 
 
-def install(root, form_only=False, workspaces=False):
+def install(root, form_only=False, workspaces=False, funnels=False):
     host, user = os.environ["FTP_SERVER"], os.environ["FTP_USERNAME"]
     if (host, user) != ("ns800.seeoux.com", f"deploy-production@{HOST}"):
         raise ValueError("Unexpected production FTPS destination")
@@ -65,7 +65,7 @@ def install(root, form_only=False, workspaces=False):
     files = sorted((root / "_astro").glob("*"))
     assets = [path.relative_to(root).as_posix() for path in files if path.is_file()]
     directories = ("backend/lead-capture", "richiedi-consulenza")
-    if workspaces:
+    if workspaces or funnels:
         directories = ("tcrm", "smm")
         blog, pages, assets, added_pages = [], [], [], []
         backend = [
@@ -74,8 +74,15 @@ def install(root, form_only=False, workspaces=False):
             "backend/operational-view.php", "backend/operational-auth.php",
             "backend/index.php", "tcrm/index.php", "smm/index.php",
         ]
+    if funnels:
+        directories = ()
+        backend = [
+            "backend/lead-capture/core.php", "backend/operational-lead-import.php",
+            "backend/operational-workspaces.css", "backend/operational-workspace-view.php",
+            "backend/operational-workspaces.php",
+        ]
     changes = {name: (root / name).read_bytes() for name in [*assets, *backend, *added_pages, *pages]}
-    if not workspaces and not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
+    if not (workspaces or funnels) and not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
         raise ValueError("Homepage or calculator regression in package")
 
     with FTP_TLS(context=ssl.create_default_context(), timeout=30) as ftp:
@@ -116,7 +123,7 @@ def install(root, form_only=False, workspaces=False):
                 raise
 
         backup = {name: read(name, name not in pages) for name in changes}
-        if not workspaces and not form_only and b'fvp-home-20261208' not in backup["index.html"]:
+        if not (workspaces or funnels) and not form_only and b'fvp-home-20261208' not in backup["index.html"]:
             raise ValueError("Unexpected live homepage version")
         # Keep editorial content already published from the TPS editor.
         css = Path("src/styles/lead-capture.css").read_bytes()
@@ -133,7 +140,7 @@ def install(root, form_only=False, workspaces=False):
                 touched.append(name)
                 if read(name) != value:
                     raise RuntimeError("FTPS verification failed for " + name)
-                if not workspaces and name == backend[-1]:
+                if not (workspaces or funnels) and name == backend[-1]:
                     readiness = json.loads(live(name))
                     if readiness.get("noticeVersion") != VERSION or not readiness.get("csrf"):
                         raise RuntimeError("Lead Capture storage readiness failed")
@@ -144,10 +151,14 @@ def install(root, form_only=False, workspaces=False):
             ]
             if form_only:
                 public_checks = [("richiedi-consulenza/", b'id="lead-form"')]
-            if workspaces:
+            if workspaces or funnels:
                 public_checks = []
                 for area in ("tcrm", "smm"):
                     verify_workspace(area)
+            if funnels:
+                readiness = json.loads(live("backend/lead-capture/submit.php"))
+                if readiness.get("noticeVersion") != VERSION or not readiness.get("csrf"):
+                    raise RuntimeError("Lead Capture storage readiness failed")
             for path, marker in public_checks:
                 if marker not in live(path):
                     raise RuntimeError("Production HTTP check failed for /" + path)
@@ -165,4 +176,4 @@ def install(root, form_only=False, workspaces=False):
 
 
 if __name__ == "__main__":
-    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:], workspaces="--workspaces" in sys.argv[2:])
+    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:], workspaces="--workspaces" in sys.argv[2:], funnels="--funnels" in sys.argv[2:])

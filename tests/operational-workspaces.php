@@ -22,6 +22,10 @@ foreach ([
     workspaceCheck(fvpWorkspaceAllowed(['role_id'=>$role], 'tcrm') === $crm, 'CRM role ' . $role);
     workspaceCheck(fvpWorkspaceAllowed(['role_id'=>$role], 'smm') === $smm, 'SMM role ' . $role);
 }
+workspaceCheck(fvpCrmFilters(['stato'=>'qualificato','assegnazione'=>'libero'], true)
+    === ['stato'=>'qualificato','ingresso'=>'','assegnazione'=>'libero'], 'Backoffice filters');
+workspaceCheck(fvpCrmFilters(['stato'=>['nuovo'],'ingresso'=>'campagna','assegnazione'=>'assegnato'], false)
+    === ['stato'=>'','ingresso'=>'campagna','assegnazione'=>''], 'Sales filters');
 if (!getenv('LEAD_TEST_DSN')) {
     echo "Workspace routes and role boundaries OK.\n";
     exit;
@@ -60,3 +64,40 @@ try {
     throw new RuntimeException('Former assignee updated the lead');
 } catch (DomainException) {}
 echo "CRM assignment, reassignment, history and access checks OK.\n";
+
+require __DIR__ . '/../backend/operational-lead-import.php';
+$key = random_bytes(32);
+$csv = fopen('php://temp', 'w+b');
+fputcsv($csv, FVP_NATIVE_LEAD_COLUMNS, ',', '"', '');
+$fixture = ['fb-autoconsumo-ads', bin2hex(random_bytes(6)), '2026-12-01T10:00:00+01:00',
+    'meta-informativa-1', 'yes', 'Azienda sintetica', 'Bergamo', 'BG', 'Referente test', 'demo@example.invalid', '0000000000'];
+fputcsv($csv, $fixture, ',', '"', '');
+rewind($csv);
+workspaceCheck(fvpNativeLeadImport($db, $key, $csv) === [1,0], 'Import campaign lead');
+rewind($csv);
+workspaceCheck(fvpNativeLeadImport($db, $key, $csv) === [0,1], 'Import is idempotent');
+$q = $db->query("SELECT * FROM fvp_leads WHERE source_page='native_form' ORDER BY created_at DESC LIMIT 1");
+$row = $q->fetch(PDO::FETCH_ASSOC);
+$q->closeCursor();
+$payload = leadDecode($row['payload'], $key);
+workspaceCheck($row['smtp_state'] === 'disabled' && $row['created_at'] === '2026-12-01 09:00:00'
+    && $payload['privacy']['notice_version'] === 'meta-informativa-1'
+    && $payload['campaign']['code'] === 'fb-autoconsumo-ads', 'Native acquisition metadata');
+ftruncate($csv, 0);
+rewind($csv);
+fputcsv($csv, FVP_NATIVE_LEAD_COLUMNS, ',', '"', '');
+$fixture[1] = 'new-fixture';
+fputcsv($csv, $fixture, ',', '"', '');
+$fixture[4] = 'no';
+fputcsv($csv, $fixture, ',', '"', '');
+rewind($csv);
+try {
+    fvpNativeLeadImport($db, $key, $csv);
+    throw new RuntimeException('Imported a file with undocumented privacy evidence.');
+} catch (InvalidArgumentException $expected) {
+    workspaceCheck(str_contains($expected->getMessage(), 'Riga 3'), 'CSV error line');
+}
+workspaceCheck((int)$db->query("SELECT COUNT(*) FROM fvp_leads WHERE source_page='native_form'")->fetchColumn() === 1,
+    'Reject entire file on invalid row');
+fclose($csv);
+echo "Native funnel campaign attribution, import validation and deduplication OK.\n";

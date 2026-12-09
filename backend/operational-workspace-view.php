@@ -22,7 +22,43 @@
 <main>
 <h1><?= e($titled[$area]) ?></h1>
 <?php if ($area === 'tcrm'): ?>
-<p>Richieste aziendali dal sito</p>
+<p>Richieste aziendali dal sito e dalle campagne</p>
+<?php if ($canAssign): ?>
+<details>
+<summary>Importa richieste da una campagna</summary>
+<form method="post" enctype="multipart/form-data" action="<?= e($pageUrl($page)) ?>" class="workspace-filters">
+<input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+<label>File CSV delle richieste <input type="file" name="leads" accept=".csv,text/csv" required></label>
+<button name="action" value="import_native">Importa</button>
+</form>
+<p>Intestazione: <code>campaign,provider_lead_id,submitted_at,privacy_notice,privacy,company,municipality,province,full_name,email,phone</code>.</p>
+<p>Usa il codice campagna già censito, la data originale in formato ISO 8601 con fuso orario e il riferimento all’informativa mostrata. La colonna privacy vale yes solo per le richieste di ricontatto documentate.</p>
+</details>
+<?php endif; ?>
+<form method="get" class="workspace-filters">
+<label>Stato
+<select name="stato">
+<option value="">Tutti gli stati</option>
+<?php foreach (FVP_CRM_STATES as $status => $label): ?>
+<option value="<?= e($status) ?>"<?= $status === $filters['stato'] ? ' selected' : '' ?>><?= e($label) ?></option>
+<?php endforeach; ?>
+</select></label>
+<?php if ($canAssign): ?>
+<label>Assegnazione
+<select name="assegnazione">
+<option value="">Tutte le richieste</option>
+<option value="libero"<?= $filters['assegnazione'] === 'libero' ? ' selected' : '' ?>>Da assegnare</option>
+<option value="assegnato"<?= $filters['assegnazione'] === 'assegnato' ? ' selected' : '' ?>>Assegnate</option>
+</select></label>
+<?php endif; ?>
+<label>Ingresso
+<select name="ingresso">
+<option value="">Tutti gli ingressi</option>
+<option value="sito"<?= $filters['ingresso'] === 'sito' ? ' selected' : '' ?>>Form del sito</option>
+<option value="campagna"<?= $filters['ingresso'] === 'campagna' ? ' selected' : '' ?>>Modulo della campagna</option>
+</select></label>
+<button>Applica filtri</button><a href="/tcrm/">Azzera filtri</a>
+</form>
 <?php if (is_string($notice)): ?><p role="status"><?= e($notice) ?></p><?php endif; ?>
 <?php if ($rows === []): ?>
 <p>Nessuna richiesta in questa pagina.</p>
@@ -35,11 +71,12 @@
 <dt>Referente</dt><dd><?= e($lead['contact']['full_name']) ?></dd>
 <dt>Email</dt><dd><?= e($lead['contact']['email']) ?></dd>
 <dt>Telefono</dt><dd><?= e($lead['contact']['phone']) ?></dd>
+<dt>Ingresso</dt><dd><?= ($lead['source_page'] ?? '') === 'native_form' ? 'Modulo della campagna' : 'Form del sito' ?></dd>
 <dt>Campagna</dt><dd><?= e($lead['campaign']['code'] ?? 'Senza campagna') ?></dd>
 <dt>Richiesta ricevuta</dt><dd><?= e($lead['created_at']) ?></dd>
 <?php if (!empty($lead['notes'])): ?><dt>Note</dt><dd><?= e($lead['notes']) ?></dd><?php endif; ?>
 </dl>
-<form method="post">
+<form method="post" action="<?= e($pageUrl($page)) ?>">
 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
 <input type="hidden" name="lead" value="<?= e($record['id']) ?>">
 <label>Stato
@@ -77,11 +114,17 @@
 <?php endforeach; ?>
 <?php endif; ?>
 <nav aria-label="Pagine delle richieste">
-<?php if ($page > 1): ?><a href="?pagina=<?= $page - 1 ?>">Pagina precedente</a><?php endif; ?>
-<?php if ($more): ?><a href="?pagina=<?= $page + 1 ?>">Pagina successiva</a><?php endif; ?>
+<?php if ($page > 1): ?><a href="<?= e($pageUrl($page - 1)) ?>">Pagina precedente</a><?php endif; ?>
+<?php if ($more): ?><a href="<?= e($pageUrl($page + 1)) ?>">Pagina successiva</a><?php endif; ?>
 </nav>
 <?php else: ?>
-<p>Richieste acquisite negli ultimi 30 giorni: <strong><?= $total ?></strong></p>
+<form method="get" class="workspace-filters">
+<label>Periodo
+<select name="periodo">
+<?php foreach ([7, 30, 90] as $choice): ?><option value="<?= $choice ?>"<?= $days === $choice ? ' selected' : '' ?>>Ultimi <?= $choice ?> giorni</option><?php endforeach; ?>
+</select></label><button>Mostra risultati</button>
+</form>
+<p>Richieste acquisite negli ultimi <?= $days ?> giorni: <strong><?= $total ?></strong></p>
 <p>Budget complessivo pianificato per il test: <strong>5,00 €</strong></p>
 <p>I dati di spesa degli account social sono in attesa di collegamento.</p>
 <?php if ($rows === []): ?>
@@ -89,10 +132,10 @@
 <?php else: ?>
 <table>
 <caption>Richieste per campagna</caption>
-<thead><tr><th scope="col">Campagna</th><th scope="col">Richieste</th></tr></thead>
+<thead><tr><th scope="col">Campagna</th><th scope="col">Form del sito</th><th scope="col">Modulo della campagna</th><th scope="col">Lead con appuntamento</th></tr></thead>
 <tbody>
-<?php foreach ($rows as $campaign => $count): ?>
-<tr><th scope="row"><?= e((string) $campaign) ?></th><td><?= $count ?></td></tr>
+<?php foreach ($rows as $campaign => $metrics): ?>
+<tr><th scope="row"><?= e((string) $campaign) ?></th><td><?= $metrics['leads'] - $metrics['native'] ?></td><td><?= $metrics['native'] ?></td><td><?= $metrics['appointments'] ?></td></tr>
 <?php endforeach; ?>
 </tbody>
 </table>
