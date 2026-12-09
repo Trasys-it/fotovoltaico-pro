@@ -20,6 +20,7 @@ require_once __DIR__.'/plugins/tps-security/src/TpsSecurity.php';
 require_once __DIR__.'/plugins/tps-security/src/admin.php';
 function fvpTpsSecurity(string $dir):TpsSecurity{return TpsSecurity::forInstall($dir,[webCoreHost(WEB_CORE_ENVIRONMENT)]);}
 require __DIR__.'/rbac-core.php';
+require __DIR__.'/operational-workspaces.php';
 require __DIR__.'/plugin-manager.php';
 const TWC_CORE_ACTIONS=['token','enroll','login','rotate','download','confirm_recovery','change_password','change_email','mfa_begin','mfa_cancel','mfa_finish','reset_begin','reset_verify','reset_download','reset_commit','reset_cancel','master_begin','master_proof','master_cancel','revoke_others','smtp_save','smtp_test','plugin_prepare','plugin_install','plugin_remove','admin_profile_save','password_reset_begin','operational_provision','invite_save','invite_send','invite_save_send','invite_revoke','tps_security_keys','tps_security_activate','tps_security_disable','fcc_password_save','fcc_catalog_import','backup_drive_save','backup_drive_connect','plugin_activate','plugin_deactivate','plugin_update','plugin_release','plugin_unlock','plugin_toggle'];
 final class TwcUnlockDone extends Exception{}
@@ -86,8 +87,14 @@ try{
  }
  $sessions=$dir.'/sessions';if(!is_dir($sessions)&&!mkdir($sessions,0700))throw new RuntimeException('session');if(!validPrivate($sessions,0700))throw new RuntimeException('session');
  if(headers_sent()||session_status()!==PHP_SESSION_NONE)throw new RuntimeException('session state');
- if(ini_set('session.save_path',$sessions)===false||ini_set('session.use_strict_mode','1')===false||ini_set('session.use_only_cookies','1')===false||ini_set('session.use_trans_sid','0')===false||session_name(webCoreSessionName($environment))===false||!session_set_cookie_params(['lifetime'=>0,'path'=>'/backend/','secure'=>true,'httponly'=>true,'samesite'=>'Strict'])||!session_start()||session_status()!==PHP_SESSION_ACTIVE)throw new RuntimeException('session start');
+ if(ini_set('session.save_path',$sessions)===false||ini_set('session.use_strict_mode','1')===false||ini_set('session.use_only_cookies','1')===false||ini_set('session.use_trans_sid','0')===false||session_name(webCoreSessionName($environment))===false||!session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict'])||!session_start()||session_status()!==PHP_SESSION_ACTIVE)throw new RuntimeException('session start');
  if(isset($_SESSION['seen'])&&(time()-$_SESSION['seen']>900||time()-($_SESSION['started']??0)>28800)){$_SESSION=[];session_regenerate_id(true);}
+ // Move a cookie from the old backend scope once a request reaches the TPS login.
+ if(!defined('FVP_WORKSPACE')&&isset($_COOKIE[session_name()])){
+  $cookie=['path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict'];
+  setcookie(session_name(),session_id(),$cookie);
+  setcookie(session_name(),'',array_replace($cookie,['expires'=>1,'path'=>'/backend/']));
+ }
  $_SESSION['started']??=time();$_SESSION['seen']=time();$_SESSION['csrf']??=bin2hex(random_bytes(32));
  $pdo->exec("CREATE TABLE IF NOT EXISTS twc_admin (id TINYINT PRIMARY KEY, username VARCHAR(64) NOT NULL, email VARCHAR(254) NOT NULL, password_hash VARCHAR(255) NOT NULL, totp_cipher TEXT NOT NULL, last_step BIGINT NOT NULL, recovery_hashes TEXT NOT NULL, master_hash VARCHAR(255) NOT NULL, CONSTRAINT fvp_single_admin CHECK (id=1)) ENGINE=InnoDB");
  $pdo->exec("CREATE TABLE IF NOT EXISTS twc_security_audit (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,created_at DATETIME NOT NULL,event VARCHAR(48) NOT NULL,outcome VARCHAR(16) NOT NULL,INDEX(created_at)) ENGINE=InnoDB");
@@ -98,7 +105,11 @@ try{
  pendingAccountSchema($pdo);invitationSchema($pdo);operationalSchema($pdo);staffStateSchema($pdo);staffSessionSchema($pdo);staffSessionAuditSchema($pdo);staffProfileSchema($pdo);$pdo->exec("DELETE FROM twc_staff_sessions WHERE last_seen<UTC_TIMESTAMP()-INTERVAL 15 MINUTE OR created_at<UTC_TIMESTAMP()-INTERVAL 8 HOUR");
  $admin=$pdo->query('SELECT * FROM twc_admin WHERE id=1')->fetch(PDO::FETCH_ASSOC);
  nicknameSchema($pdo);
+ if(defined('FVP_WORKSPACE')&&!isset($_SESSION['operational_id'])){
+  header('Location: /backend/?ritorno='.FVP_WORKSPACE,true,303);exit;
+ }
  if($admin){$admin['nickname']=nicknameRead($pdo,'technical',1);operationalDispatch($pdo,$dir,$admin);}
+ if(defined('FVP_WORKSPACE')){http_response_code(503);exit('Area operativa indisponibile.');}
  $view=$admin?'login':(is_file($dir.'/activation.token')?'token':'locked');
  if($admin&&($_SESSION['auth']??false)===true&&(!is_string($_SESSION['auth_fingerprint']??null)||!hash_equals(authFingerprint($admin),$_SESSION['auth_fingerprint'])||!is_string($_SESSION['registry_id']??null))){
   $_SESSION=[];if(!session_regenerate_id(true))throw new RuntimeException('session rotate');$_SESSION=['csrf'=>bin2hex(random_bytes(32)),'started'=>time(),'seen'=>time()];
