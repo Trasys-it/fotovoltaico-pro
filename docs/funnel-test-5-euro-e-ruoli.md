@@ -18,7 +18,9 @@ Valori illustrativi. Le frazioni esprimono una media teorica, non frazioni di ri
 
 ## Integrazione e accessi
 
-Nel backend di fotovoltaicopro.it, aggiungere due sezioni operative distinte, Social Management e CRM. Prima fase: entrambe accessibili dalla sessione AO esistente, con verifica lato server della sessione e dei permessi su ogni azione. Non duplicare credenziali, segreti TOTP o meccanismi di revoca. Il prototipo Krayin è collaudato con la propria identità locale e richiede adattamento al login TPS. L'autorizzazione attuale contiene `crm.manage` per AO, `marketing.manage` per Marketing e `crm.leads` per Commerciale; registrare sezioni e controlli dedicati prima della pubblicazione.
+Su fotovoltaicopro.it, pubblicare due aree riservate autonome: `/tcrm/` per Trasys CRM e `/smm/` per Social Media Management. L’AO si autentica una volta tramite il login TPS. Dopo l’accesso può passare tra le due aree tramite link reciproci e raggiungerle dal pannello AO. Il backend resta il punto di autenticazione e gestione utenti. Chi apre un’area senza sessione valida viene rimandato al login e, dopo l’accesso, torna alla destinazione richiesta. Le destinazioni di rientro devono essere locali e ammesse esplicitamente.
+
+Il cookie TPS attuale è limitato a `/backend/`. Adeguare lo scope al dominio con percorso `/`, rimuovere esplicitamente il vecchio cookie emesso su `/backend/` e verificare la transizione anche con browser che conservano la vecchia sessione. Conservare Secure, HttpOnly, SameSite, scadenze, revoca e verifica dei permessi lato server. Logout e revoca valgono per entrambe le aree. Il prototipo Krayin è collaudato con la propria identità locale e richiede adattamento al login TPS. I permessi esistenti sono `crm.manage` per AO, `marketing.manage` per Marketing e `crm.leads` per Commerciale. Verificare accessi diretti, navigazione tra le aree, diniego per ruolo e uscita condivisa prima del rilascio.
 
 | Profilo | Social Management | CRM |
 |---|---|---|
