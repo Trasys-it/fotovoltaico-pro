@@ -85,7 +85,9 @@ final class LeadIntakeController
                     'checksum' => $checksum,
                     'campaign_code' => $data['campaign']['code'] ?? null,
                     'payload' => Crypt::encryptString(json_encode($data, JSON_THROW_ON_ERROR)),
-                    'received_at' => now(),
+                    'source_created_at' => (new \DateTimeImmutable($data['created_at']))
+                        ->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
+                    'received_at' => now('UTC'),
                 ]);
                 $organization = $organizations->create([
                     'entity_type' => 'organizations',

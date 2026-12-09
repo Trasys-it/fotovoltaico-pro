@@ -24,9 +24,9 @@
       <table>
         <caption id="campaigns">Acquisizione per campagna</caption>
         <thead><tr>
-          <th scope="col">Campagna</th><th scope="col">Budget pianificato</th><th scope="col">Lead</th><th scope="col">Impression</th>
+          <th scope="col">Campagna</th><th scope="col">Budget pianificato</th><th scope="col">Lead</th><th scope="col">Lead con appuntamento</th><th scope="col">Impression</th>
           <th scope="col">Clic</th><th scope="col">Spesa</th><th scope="col">Costo per lead</th>
-          <th scope="col">Ultimo import (UTC)</th>
+          <th scope="col">Costo per appuntamento</th><th scope="col">Ultimo import (UTC)</th>
         </tr></thead>
         <tbody>
         @foreach($rows as $row)
@@ -36,17 +36,18 @@
               {{ number_format($row['budget']->budget_cents / 100, 2, ',', '.') }} €<br>
               {{ $row['budget']->starts_on }} – {{ $row['budget']->ends_on }}
             @else — @endif</td>
-            <td>{{ $row['leads'] }}</td>
+            <td>{{ $row['leads'] }}</td><td>{{ $row['appointments'] }}</td>
             <td>{{ $row['impressions'] ?? '—' }}</td><td>{{ $row['clicks'] ?? '—' }}</td>
             <td>{{ $row['spend'] === null ? '—' : number_format($row['spend'] / 100, 2, ',', '.') . ' €' }}</td>
             <td>{{ $row['cpl'] === null ? '—' : number_format($row['cpl'] / 100, 2, ',', '.') . ' €' }}</td>
+            <td>{{ $row['cost_per_appointment'] === null ? '—' : number_format($row['cost_per_appointment'] / 100, 2, ',', '.') . ' €' }}</td>
             <td>{{ $row['imported_at'] ?? '—' }}</td>
           </tr>
         @endforeach
         </tbody>
       </table>
     </div>
-    <p>Il trattino indica un dato indisponibile o un costo per lead non calcolabile.</p>
+    <p>Il trattino indica un dato indisponibile o un costo non calcolabile. Le richieste sono attribuite alla data di compilazione. Ogni richiesta con almeno un’attività Appuntamento pianificata conta una volta.</p>
   </main>
 </body>
 </html>

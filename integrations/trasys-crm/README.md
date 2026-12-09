@@ -24,3 +24,5 @@ Copiare `SyncFunnelMetrics.php` in `app/Console/Commands/`. Configurare lato ser
 ## Budget pianificato
 
 Copiare `SetFunnelBudget.php` in `app/Console/Commands/` e anche la terza migrazione in `database/migrations/`. Impostare il budget di pianificazione con `php artisan trasys:funnel-budget codice YYYY-MM-DD YYYY-MM-DD centesimi`. Il cruscotto mostra il budget con le date che lo delimitano accanto alla spesa del periodo del report. Non attiva campagne e non modifica il budget negli account Meta o LinkedIn.
+
+Il costo per appuntamento usa come denominatore i lead della coorte con almeno un'attività Krayin `meeting` pianificata. Più incontri sullo stesso lead valgono una conversione. Le richieste importate in ritardo restano nella coorte del giorno di compilazione.

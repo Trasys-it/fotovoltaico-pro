@@ -13,7 +13,8 @@ return new class extends Migration {
             $table->string('campaign_code', 32)->nullable()->index();
             $table->longText('payload');
             $table->unsignedInteger('lead_id')->nullable()->unique();
-            $table->timestamp('received_at')->index();
+            $table->dateTime('source_created_at')->index();
+            $table->timestamp('received_at');
             $table->foreign('lead_id')->references('id')->on('leads')->cascadeOnDelete();
         });
     }

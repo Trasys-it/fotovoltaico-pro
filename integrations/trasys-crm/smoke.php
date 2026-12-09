@@ -84,7 +84,19 @@ if (Illuminate\Support\Facades\Artisan::call('trasys:funnel-budget', [
     'campaign' => 'li-bolletta', 'starts' => now('UTC')->toDateString(),
     'ends' => now('UTC')->addDays(29)->toDateString(), 'cents' => '30000',
 ]) !== 0) throw new RuntimeException('Budget configuration failed.');
-$view = (new FunnelDashboardController())()->render();
+foreach (['Prima visita', 'Seconda visita'] as $title) {
+    $activity = DB::table('activities')->insertGetId([
+        'title' => $title, 'type' => 'meeting', 'user_id' => config('trasys-intake.owner'),
+        'schedule_from' => now('UTC')->addDay(),
+    ]);
+    DB::table('lead_activities')->insert(['activity_id' => $activity, 'lead_id' => $first['lead_id']]);
+}
+$dashboard = (new FunnelDashboardController())();
+$linkedin = $dashboard->getData()['rows'][0];
+if ($linkedin['appointments'] !== 1 || $linkedin['cost_per_appointment'] !== 1200) {
+    throw new RuntimeException('Appointment attribution counted a lead more than once.');
+}
+$view = $dashboard->render();
 if (!str_contains($view, 'LinkedIn · Bolletta') || !str_contains($view, '12,00 €') || !str_contains($view, '300,00 €')) {
     throw new RuntimeException('Expected dashboard totals missing.');
 }

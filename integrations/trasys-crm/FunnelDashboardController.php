@@ -18,9 +18,15 @@ final class FunnelDashboardController
         $start = $today->copy()->subDays(29);
         $campaign = config('trasys-intake.campaigns', []);
         $site = DB::table('trasys_funnel_intake')
-            ->where('received_at', '>=', $start)
-            ->where('received_at', '<', $today->copy()->addDay())
-            ->selectRaw('campaign_code, COUNT(*) AS leads')
+            ->where('source_created_at', '>=', $start)
+            ->where('source_created_at', '<', $today->copy()->addDay())
+            ->selectRaw("campaign_code, COUNT(*) AS leads,
+                SUM(CASE WHEN EXISTS (
+                    SELECT 1 FROM lead_activities
+                    JOIN activities ON activities.id = lead_activities.activity_id
+                    WHERE lead_activities.lead_id = trasys_funnel_intake.lead_id
+                        AND activities.type = 'meeting' AND activities.schedule_from IS NOT NULL
+                ) THEN 1 ELSE 0 END) AS appointments")
             ->groupBy('campaign_code')->get();
         $metrics = DB::table('trasys_campaign_daily')
             ->whereBetween('day', [$start->toDateString(), $today->toDateString()])
@@ -30,16 +36,20 @@ final class FunnelDashboardController
         $budgets = DB::table('trasys_campaign_budgets')->get()->keyBy('campaign_code');
         $rows = [];
         foreach ($campaign as $code => $label) {
-            $leads = (int) $site->firstWhere('campaign_code', $code)?->leads;
+            $cohort = $site->firstWhere('campaign_code', $code);
+            $leads = (int) $cohort?->leads;
+            $appointments = (int) $cohort?->appointments;
             $report = $metrics->get($code);
             $rows[] = [
                 'label' => $label,
                 'leads' => $leads,
+                'appointments' => $appointments,
                 'budget' => $budgets->get($code),
                 'impressions' => $report?->impressions,
                 'clicks' => $report?->clicks,
                 'spend' => $report === null ? null : (int) $report->spend,
                 'cpl' => $report === null || $leads === 0 ? null : (int) round($report->spend / $leads),
+                'cost_per_appointment' => $report === null || $appointments === 0 ? null : (int) round($report->spend / $appointments),
                 'imported_at' => $report?->imported_at,
             ];
         }
