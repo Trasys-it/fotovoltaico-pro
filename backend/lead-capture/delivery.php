@@ -14,7 +14,8 @@ function leadEmail(array $payload, bool $test, array $smtp): void
     $lines = [
         $test ? 'TEST sintetico, nessun ricontatto richiesto.' : 'Richiesta di ricontatto Fotovoltaico Pro',
         'Codice: ' . $payload['external_id'], 'Data: ' . $payload['created_at'],
-        'Origine: ' . $payload['source_page'], 'Ragione sociale: ' . $company['name'],
+        'Origine: ' . $payload['source_page'],
+        'Campagna: ' . ($payload['campaign']['code'] ?? 'non attribuita'), 'Ragione sociale: ' . $company['name'],
         'Partita IVA: ' . $company['vat_number'], 'Settore: ' . $company['sector'],
         'Sede operativa: ' . $company['municipality'] . ' (' . $company['province'] . ')',
         'Referente: ' . $contact['full_name'], 'Ruolo: ' . $contact['role'], 'Telefono: ' . $contact['phone'],

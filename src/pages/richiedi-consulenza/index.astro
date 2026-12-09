@@ -73,7 +73,10 @@ const fields = [
     const submit = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
     const status = document.getElementById('lead-status')!;
     const endpoint = form.action;
-    const sourceParam = new URLSearchParams(location.search).get('origine') ?? '';
+    const params = new URLSearchParams(location.search);
+    const sourceParam = params.get('origine') ?? '';
+    const rawCampaign = params.get('campagna') ?? '';
+    const campaign = /^[a-z0-9-]{1,32}$/.test(rawCampaign) ? rawCampaign : '';
     const source = ['homepage', 'topbar', 'fcc'].includes(sourceParam) ? sourceParam : 'direct';
     let csrf = '';
     let readyAt = 0;
@@ -138,7 +141,7 @@ const fields = [
       form.querySelectorAll('.field-error').forEach((error) => { error.textContent = ''; });
       try {
         if (Date.now() < readyAt) await new Promise(resolve => setTimeout(resolve, readyAt - Date.now()));
-        const body = {...Object.fromEntries(new FormData(form)), csrf, source};
+        const body = {...Object.fromEntries(new FormData(form)), csrf, source, campaign};
         const response = await fetch(endpoint, {
           method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body),
         });
