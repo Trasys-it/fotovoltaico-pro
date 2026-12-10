@@ -2,27 +2,11 @@
 import Base from '@edomea/tps-theme/layouts/Base.astro';
 const fields = [
   {name:'company', label:'Ragione sociale', required:true, max:140, autocomplete:'organization'},
-  {name:'vat_number', label:'Partita IVA', max:24},
-  {name:'sector', label:'Settore di attività', choices:[
-    ['industria','Industria'], ['commercio','Commercio'], ['artigianato','Artigianato'],
-    ['agricoltura','Agricoltura'], ['logistica','Logistica'], ['servizi','Servizi'], ['altro','Altro'],
-  ]},
   {name:'municipality', label:'Comune della sede operativa', required:true, max:100},
   {name:'province', label:'Provincia della sede operativa (sigla)', required:true, max:2},
   {name:'full_name', label:'Nome e cognome del referente', required:true, max:120, autocomplete:'name'},
-  {name:'role', label:'Ruolo in azienda', max:100, autocomplete:'organization-title'},
   {name:'phone', label:'Telefono', type:'tel', required:true, max:40, autocomplete:'tel'},
   {name:'email', label:'Email aziendale', type:'email', required:true, max:254, autocomplete:'email'},
-  {name:'monthly_bill_range', label:'Spesa elettrica media mensile', choices:[
-    ['0_1000','Fino a 1.000 €'], ['1000_3000','Oltre 1.000–3.000 €'], ['3000_5000','Oltre 3.000–5.000 €'],
-    ['5000_10000','Oltre 5.000–10.000 €'], ['over_10000','Oltre 10.000 €'], ['unknown','Non conosco il dato'],
-  ]},
-  {name:'roof_availability', label:'Disponibilità della copertura', choices:[
-    ['owned','Immobile di proprietà'], ['leased','Immobile in locazione'], ['unknown','Da verificare'],
-  ]},
-  {name:'preferred_contact_time', label:'Fascia oraria preferita', choices:[
-    ['indifferente','Indifferente'], ['09_12','09–12'], ['12_14','12–14'], ['14_18','14–18'],
-  ]},
 ];
 ---
 <Base lang="it" title="Consulenza fotovoltaica per aziende | Fotovoltaico Pro"
@@ -30,13 +14,11 @@ const fields = [
   <section class="wrap consultation">
     <div class="lead-overview">
       <h1>Scopri quanto può risparmiare la tua azienda</h1>
-      <p>Un nostro commerciale ti ricontatterà per fissare un appuntamento e approfondire le esigenze energetiche della tua azienda.</p>
-      <ul>
-        <li>Analisi di consumi e bollette</li>
-        <li>Fattibilità e dimensionamento preliminare</li>
-        <li>Stima dell’autoconsumo e dei benefici economici</li>
-        <li>Valutazione di acquisto diretto, leasing, finanziamento e noleggio operativo</li>
-      </ul>
+      <ol>
+        <li>Lascia i recapiti della tua azienda.</li>
+        <li>Ti chiamiamo per capire cosa ti serve e concordare un appuntamento.</li>
+        <li>In sede valutiamo consumi, copertura e potenziale risparmio.</li>
+      </ol>
     </div>
     <div>
       <p id="lead-status" role="status" tabindex="-1"></p>
@@ -47,17 +29,11 @@ const fields = [
         <div class="lead-fields">
           {fields.map((field) => <div>
             <label for={field.name}>{field.label}{field.required && ' *'}</label>
-            {field.choices ? <select id={field.name} name={field.name} aria-describedby={field.name + '-error'}>
-              <option value="">Seleziona</option>
-              {field.choices.map(([value, name]) => <option value={value}>{name}</option>)}
-            </select> : <input id={field.name} name={field.name} required={field.required} maxlength={field.max}
-              type={field.type ?? 'text'} autocomplete={field.autocomplete} aria-describedby={field.name + '-error'} />}
+            <input id={field.name} name={field.name} required={field.required} maxlength={field.max}
+              type={field.type ?? 'text'} autocomplete={field.autocomplete} aria-describedby={field.name + '-error'} />
             <span class="field-error" id={field.name + '-error'}></span>
           </div>)}
         </div>
-        <label for="notes">Ulteriori informazioni (facoltativo)</label>
-        <textarea name="notes" id="notes" rows="4" maxlength="1000" aria-describedby="notes-error"></textarea>
-        <span class="field-error" id="notes-error"></span>
         <div hidden><label>Lascia vuoto <input name="website_confirm" tabindex="-1" autocomplete="off" /></label></div>
         <label class="lead-privacy"><input type="checkbox" name="privacy" id="privacy" value="yes" required aria-describedby="privacy-error" />
           <span>Ho letto l’<a href="/privacy/#lead-capture">informativa privacy</a> e chiedo di essere ricontattato. *</span>
@@ -195,7 +171,7 @@ const fields = [
   form { background:var(--surface); border:1px solid var(--line); padding:clamp(16px, 3vw, 30px); border-radius:16px; }
   .lead-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-block:16px; }
   label { display:block; font-weight:650; }
-  input:not([type=checkbox]), select, textarea { display:block; max-width:100%; width:100%; min-height:44px; padding:8px; border:1px solid var(--line-strong); border-radius:8px; background:var(--surface); color:var(--ink); font:inherit; }
+  input:not([type=checkbox]) { display:block; max-width:100%; width:100%; min-height:44px; padding:8px; border:1px solid var(--line-strong); border-radius:8px; background:var(--surface); color:var(--ink); font:inherit; }
   .lead-privacy { display:flex; gap:10px; align-items:flex-start; margin-block:18px 4px; }
   input[type=checkbox] { margin-top:.4em; flex:none; }
   [aria-invalid=true] { border-color:#a12020 !important; }
