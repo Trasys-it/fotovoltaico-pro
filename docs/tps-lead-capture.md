@@ -2,6 +2,10 @@
 
 Il form pubblico è in `/richiedi-consulenza/`. Il modulo usa il database TPS di produzione, la chiave di istanza, l’SMTP esistente e la configurazione Turnstile del servizio SMTP. I recapiti sono cifrati nella tabella `fvp_leads`. Identificativo, data, provenienza e stati tecnici/commerciali consentono il recupero operativo. Il sistema antispam applica anche un limite temporaneo, un campo esca, un token vincolato al browser e la deduplicazione.
 
+## Notifiche in Trasys CRM
+
+In /tcrm/ l’Amministratore Operativo può cambiare l’indirizzo in **Opzioni · Notifiche lead** e inviare una prova al destinatario salvato. Il valore iniziale è crm@fotovoltaicopro.it. Gli avvisi puntano al CRM e non includono i recapiti del referente. Le notifiche di nuovi inserimenti da sito, import campagne e registrazione manuale usano la stessa coda. La schermata mostra gli avvisi in attesa, non riusciti e accettati dal server SMTP. L’accettazione SMTP va distinta dalla ricezione nella casella.
+
 ## Operazioni su hosting
 
 Eseguire con il PHP CLI corrispondente al sito e sotto il medesimo account cPanel. Configurare il comando `php /percorso-webroot/backend/lead-capture/worker.php run` ogni 5 minuti. Il worker usa un blocco per lead e canale, con un massimo di cinque tentativi e attese crescenti. Usare `status` per contare i lead per stato senza stampare recapiti, e `retry smtp <uuid>` o `retry crm <uuid>` per rimettere in coda gli errori definitivi dopo averne corretto la causa. Prima di ritentare SMTP dopo una risposta incerta, verificare la casella destinataria per evitare doppioni.

@@ -30,8 +30,8 @@ try {
     $smtpIds = $db->query("SELECT id FROM fvp_leads WHERE smtp_state='pending'
         AND (smtp_next IS NULL OR smtp_next <= UTC_TIMESTAMP()) ORDER BY created_at LIMIT 10")->fetchAll(PDO::FETCH_COLUMN);
     foreach ($smtpIds as $id) {
-        leadDeliver($db, $id, 'smtp', $key, static function (array $payload, bool $test) use ($dir, $key): string {
-            leadEmail($payload, $test, leadSmtp($dir, $key));
+        leadDeliver($db, $id, 'smtp', $key, static function (array $payload, bool $test) use ($db, $dir, $key): string {
+            leadEmail($payload, $test, leadSmtp($dir, $key), leadNotificationRecipient($db));
             return 'sent';
         });
     }

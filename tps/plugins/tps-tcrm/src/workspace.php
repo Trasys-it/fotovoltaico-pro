@@ -122,6 +122,7 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $page = filter_var($_GET['pagina'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100000]]) ?: 1;
     $canAssign = tpsTcrmCanAssign($account);
+    $canManageNotifications = roleAllows($account['role_id'], 'crm.manage');
     $filters = tpsTcrmFilters($_GET, $canAssign);
     $pageUrl = static fn(int $number): string => '?' . http_build_query([...array_filter($filters), 'pagina' => $number]);
     if ($method === 'POST') {
@@ -130,7 +131,21 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
             exit('Operazione non autorizzata.');
         }
         try {
-            if (($_POST['action'] ?? '') === 'import_native') {
+            if (($_POST['action'] ?? '') === 'save_notifications') {
+                if (!$canManageNotifications) throw new DomainException();
+                leadSaveNotificationRecipient($pdo, $_POST['notification_email'] ?? null);
+                $_SESSION['crm_notice'] = 'Destinatario delle notifiche salvato.';
+            } elseif (($_POST['action'] ?? '') === 'test_notification') {
+                if (!$canManageNotifications) throw new DomainException();
+                try {
+                    $smtp = leadSmtp(webCorePrivateDir(WEB_CORE_ENVIRONMENT), $key);
+                    smtpSendText($smtp, leadNotificationRecipient($pdo), '[TEST] Trasys CRM - Notifiche lead',
+                        'Messaggio di prova richiesto dalle opzioni di Trasys CRM.');
+                    $_SESSION['crm_notice'] = 'Email di prova accettata dal server SMTP. Verifica la ricezione nella casella.';
+                } catch (Throwable $error) {
+                    $_SESSION['crm_notice'] = smtpSafeError($error);
+                }
+            } elseif (($_POST['action'] ?? '') === 'import_native') {
                 if (!$canAssign) throw new DomainException();
                 $file = $_FILES['leads'] ?? [];
                 if (($file['error'] ?? null) !== UPLOAD_ERR_OK || ($file['size'] ?? 0) > 500000
@@ -163,6 +178,12 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
         }
         header('Location: /tcrm/' . $pageUrl($page), true, 303);
         exit;
+    }
+    if ($canManageNotifications) {
+        $notificationEmail = leadNotificationRecipient($pdo);
+        $notificationStates = $pdo->query("SELECT smtp_state, COUNT(*) FROM fvp_leads
+            WHERE is_test=0 AND smtp_state IN ('pending','failed','sent') GROUP BY smtp_state")
+            ->fetchAll(PDO::FETCH_KEY_PAIR);
     }
     $notice = $_SESSION['crm_notice'] ?? null;
     unset($_SESSION['crm_notice']);

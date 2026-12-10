@@ -110,6 +110,25 @@ function leadSchema(PDO $db): void
         bucket CHAR(64) CHARACTER SET ascii PRIMARY KEY,
         expires_at DATETIME NOT NULL, hits INT UNSIGNED NOT NULL, KEY (expires_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $db->exec("CREATE TABLE IF NOT EXISTS fvp_lead_notifications (
+        id TINYINT UNSIGNED PRIMARY KEY, recipient VARCHAR(254) CHARACTER SET ascii NOT NULL
+    ) ENGINE=InnoDB");
+}
+
+function leadNotificationRecipient(PDO $db): string
+{
+    return $db->query('SELECT recipient FROM fvp_lead_notifications WHERE id=1')->fetchColumn() ?: LEAD_RECIPIENT;
+}
+
+function leadSaveNotificationRecipient(PDO $db, mixed $input): void
+{
+    $recipient = is_string($input) ? trim($input, ' ') : '';
+    if (strlen($recipient) > 254 || !filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+        throw new InvalidArgumentException('Inserisci un indirizzo email valido.');
+    }
+    $db->prepare('INSERT INTO fvp_lead_notifications (id, recipient) VALUES (1, ?)
+        ON DUPLICATE KEY UPDATE recipient=?')->execute([$recipient, $recipient]);
+
 }
 
 function leadLock(PDO $db, string $name, int $seconds): bool
@@ -192,7 +211,7 @@ function leadAccept(PDO $db, array $fields, string $source, string $request, str
         $query = $db->prepare('INSERT INTO fvp_leads
             (id, created_at, source_page, payload, fingerprint, request_key, crm_state, is_test, smtp_state) VALUES (?,?,?,?,?,?,?,?,?)');
         try {
-            $query->execute([$id, $now->format('Y-m-d H:i:s'), $payload['source_page'], $encrypted, $fingerprint, $request, $crm && !$test ? 'pending' : 'disabled', (int)$test, $acquisition === null ? 'pending' : 'disabled']);
+            $query->execute([$id, $now->format('Y-m-d H:i:s'), $payload['source_page'], $encrypted, $fingerprint, $request, $crm && !$test ? 'pending' : 'disabled', (int)$test, 'pending']);
         } catch (PDOException $error) {
             if ((int)($error->errorInfo[1] ?? 0) !== 1062) throw $error;
             $query = $db->prepare('SELECT id FROM fvp_leads WHERE request_key = ?');

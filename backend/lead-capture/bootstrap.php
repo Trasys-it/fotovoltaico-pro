@@ -23,6 +23,9 @@ function leadServices(string $environment): array
 
 function leadSmtp(string $dir, string $key): array
 {
+    if (!file_exists($dir . '/smtp.enc') && !is_link($dir . '/smtp.enc')) {
+        throw new RuntimeException('smtp missing');
+    }
     return smtpValidate(json_decode(bkpUnseal(bkpPrivate($dir . '/smtp.enc'), $key), true, 16, JSON_THROW_ON_ERROR));
 }
 

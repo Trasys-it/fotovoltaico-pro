@@ -40,6 +40,15 @@ if (getenv('LEAD_TEST_DSN')) {
     ]);
     check($db->query('SELECT DATABASE()')->fetchColumn() === 'lead_test', 'isolated DB');
     leadSchema($db);
+    check(leadNotificationRecipient($db) === LEAD_RECIPIENT, 'default notification recipient');
+    leadSaveNotificationRecipient($db, 'avvisi@example.invalid');
+    check(leadNotificationRecipient($db) === 'avvisi@example.invalid', 'custom notification recipient');
+    try {
+        leadSaveNotificationRecipient($db, "a@example.invalid\r\nBcc: altro@example.invalid");
+        throw new RuntimeException('invalid notification address accepted');
+    } catch (InvalidArgumentException $expected) {
+        check(leadNotificationRecipient($db) === 'avvisi@example.invalid', 'invalid recipient does not overwrite');
+    }
     $key = random_bytes(32);
     $request = bin2hex(random_bytes(32));
     [$id, $new] = leadAccept($db, $fields, 'fcc', $request, $key, false, true, leadCampaign('li-bolletta'));
