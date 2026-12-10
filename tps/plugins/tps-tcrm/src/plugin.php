@@ -8,6 +8,7 @@ return static function (TwcPluginApi $api): void {
         if (!defined('FVP_TPS_WORKSPACE_BRIDGE')) throw new RuntimeException('Installa prima l’adattatore delle aree TPS.');
         tpsTcrmMigrate($db);
     });
+    $api->migrate(2, 'tpsTcrmPipelineSchema');
     $api->service('tps-tcrm.workspace', static function (string $key, array $account) use ($api): void {
         fvpTcrmPage($api->db(), $key, $account);
     });

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 const FVP_LEAD_ORIGINS = [
     'web' => 'Web', 'facebook' => 'Facebook', 'instagram' => 'Instagram',
-    'cold_call' => 'Cold Call', 'agent' => 'Agente',
+    'cold_call' => 'Cold Call', 'fiera' => 'Fiera', 'agent' => 'Agente',
 ];
 
 function tpsTcrmLeadOrigin(array $lead): string

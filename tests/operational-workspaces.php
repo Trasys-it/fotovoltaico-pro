@@ -27,6 +27,12 @@ workspaceCheck(tpsTcrmFilters(['stato'=>'qualificato','assegnazione'=>'libero'],
     === ['stato'=>'qualificato','ingresso'=>'','assegnazione'=>'libero'], 'Backoffice filters');
 workspaceCheck(tpsTcrmFilters(['stato'=>['nuovo'],'ingresso'=>'campagna','assegnazione'=>'assegnato'], false)
     === ['stato'=>'','ingresso'=>'campagna','assegnazione'=>''], 'Sales filters');
+workspaceCheck(tpsTcrmDealInput(['deal_value'=>'1200,50','expected_close'=>'2027-01-31','tags'=>'PMI, Fiera, PMI'])
+    === [120050,'2027-01-31','PMI, Fiera'], 'Deal validation and normalization');
+$expiry = tpsTcrmPipelineAge(['commercial_state'=>'qualificato','created_at'=>'2026-12-01 09:00:00',
+    'stage_since'=>'2026-12-05 09:00:00','value_cents'=>120050], TPS_TCRM_DEFAULT_POLICY, strtotime('2026-12-12 09:00:00 UTC'));
+workspaceCheck($expiry === ['days'=>7,'late'=>true,'probability'=>30,'weighted'=>36015], 'Aging uses time in current stage');
+workspaceCheck(tpsTcrmCsvText('=1+1') === "'=1+1" && tpsTcrmCsvText('Azienda') === 'Azienda', 'CSV formula guard');
 if (!getenv('LEAD_TEST_DSN')) {
     echo "Workspace routes and role boundaries OK.\n";
     exit;
@@ -44,6 +50,7 @@ $db = new PDO(getenv('LEAD_TEST_DSN'), 'lead_test', 'lead_test', [PDO::ATTR_ERRM
 workspaceCheck($db->query('SELECT DATABASE()')->fetchColumn() === 'lead_test', 'Isolated database');
 leadSchema($db);
 tpsTcrmSchema($db);
+tpsTcrmPipelineSchema($db);
 $id = leadUuid();
 $db->prepare("INSERT INTO fvp_leads (id,created_at,source_page,payload,fingerprint,request_key)
     VALUES (?,UTC_TIMESTAMP(),'direct','',?,?)")->execute([$id, bin2hex(random_bytes(32)), bin2hex(random_bytes(32))]);
@@ -166,4 +173,24 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($fixtureRo
     if ($file->isDir()) rmdir($file->getPathname()); else unlink($file->getPathname());
 }
 rmdir($fixtureRoot);
+$before = $db->query('SELECT stage_since FROM twc_p_tps_tcrm_pipeline')->fetchColumn();
+tpsTcrmUpdate($db, ['id'=>12,'role_id'=>'salesperson'], ['lead'=>$id,'state'=>'contattato','from_state'=>'contattato',
+    'deal_value'=>'25000','expected_close'=>'2027-01-15','tags'=>'PMI']);
+$deal = $db->query('SELECT value_cents, expected_close, tags, stage_since FROM twc_p_tps_tcrm_pipeline')->fetch(PDO::FETCH_ASSOC);
+workspaceCheck((int)$deal['value_cents'] === 2500000 && $deal['tags'] === 'PMI' && $deal['stage_since'] === $before,
+    'Price edit preserves stage age');
+try {
+    tpsTcrmUpdate($db, ['id'=>12,'role_id'=>'salesperson'], ['lead'=>$id,'state'=>'nuovo','from_state'=>'qualificato']);
+    throw new RuntimeException('Stale Kanban move accepted');
+} catch (InvalidArgumentException) {}
+
+$contacts = fopen('php://temp', 'w+b');
+fputcsv($contacts, TPS_TCRM_CONTACT_COLUMNS, ',', '"', '');
+fputcsv($contacts, ['fixture-contact-1','fiera','fvp-fiera-1','yes','Azienda fiera','Bergamo','BG',
+    'Referente fiera','fiera@example.invalid','0000000000'], ',', '"', '');
+rewind($contacts);
+workspaceCheck(tpsTcrmImportContacts($db, $key, $backoffice, $contacts) === [1,0], 'Fair lead CSV import');
+rewind($contacts);
+workspaceCheck(tpsTcrmImportContacts($db, $key, $backoffice, $contacts) === [0,1], 'Contact CSV replay');
+fclose($contacts);
 echo "Plugin discovery, activation, registration and legacy migration OK.\n";

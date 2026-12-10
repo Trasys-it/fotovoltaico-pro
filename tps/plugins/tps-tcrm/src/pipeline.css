@@ -1,0 +1,5 @@
+.tcrm-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(16rem,1fr);gap:1rem;overflow:auto;padding:.3rem}
+.tcrm-column{background:#e8f1ec;border:1px solid #c8d8d0;border-radius:.5rem;padding:.75rem;min-height:12rem}
+.tcrm-column article{overflow-wrap:anywhere}
+article.tcrm-stalled{border-inline-start:5px solid #a12020}
+.tcrm-alert{font-weight:750;color:#8f1a1a}
