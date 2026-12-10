@@ -1,6 +1,12 @@
 # Funnel social B2B di Fotovoltaico Pro
 
-Post → form aziendale → Trasys CRM → ricontatto → appuntamento in sede → esito. Lo stesso form riceve le richieste dirette dal sito. La notifica via email affianca la coda CRM.
+Il percorso è comune al sito e a tutti i canali social.
+
+1. Acquisizione. Ragione sociale, nome del referente, telefono, email aziendale, comune e provincia della sede operativa, con presa visione dell’informativa e richiesta di ricontatto. Anche gli eventuali moduli nativi delle campagne usano questi stessi dati.
+2. Ricontatto. Dal CRM il commerciale chiama il referente, verifica l’interesse e, se opportuno, fissa un appuntamento in sede.
+3. Visita. Si verificano bolletta, consumi annui, potenza del contatore e superficie utile della copertura per valutare la fattibilità e il potenziale risparmio.
+
+La notifica via email affianca la coda CRM.
 
 ## Bozze dei post
 
