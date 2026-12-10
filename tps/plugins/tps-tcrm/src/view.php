@@ -1,5 +1,34 @@
 <?php if (!defined('FVP_WORKSPACE') || !isset($rows, $account)) { http_response_code(404); exit; } ?>
 <p>Richieste aziendali</p>
+<link rel="stylesheet" href="/tcrm/?asset=pipeline-style">
+<nav aria-label="Vista della pipeline"><a href="/tcrm/">Lista</a><a href="/tcrm/?vista=kanban">Kanban</a></nav>
+<?php if (roleAllows($account['role_id'], 'crm.manage')): ?>
+<details>
+<summary>Impostazioni fasi e previsione</summary>
+<?php foreach ($policy as $phase => [$maxDays, $probability]): if (str_starts_with($phase, 'chiuso_')) continue; ?>
+<form method="post" class="workspace-filters" action="<?= e($pageUrl($page)) ?>">
+<input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+<input type="hidden" name="policy_state" value="<?= e($phase) ?>">
+<strong><?= e(TPS_TCRM_STATES[$phase]) ?></strong>
+<label>Giorni massimi <input type="number" name="days" min="0" max="365" value="<?= $maxDays ?>" required></label>
+<label>Probabilità (%) <input type="number" name="probability" min="0" max="100" value="<?= $probability ?>" required></label>
+<button name="action" value="save_policy">Salva fase</button>
+</form>
+<?php endforeach; ?>
+<p>Una soglia di zero disattiva l’avviso della fase.</p>
+</details>
+<details>
+<summary>Esporta lead e consulta il registro</summary>
+<form method="post" class="workspace-filters" action="<?= e($pageUrl($page)) ?>">
+<input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+<label>Codice Authenticator <input name="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+<button name="action" value="export_csv">Scarica gli ultimi 1.000 lead</button>
+</form>
+<ul><?php foreach ($exportAudit as $event): ?>
+<li><?= e($event['created_at']) ?> UTC · Operatore Core #<?= (int)$event['actor_id'] ?> · <?= (int)$event['row_count'] ?> lead</li>
+<?php endforeach; ?></ul>
+</details>
+<?php endif; ?>
 <?php if ($canAssign): ?>
 <details>
 <summary>Nuovo lead aziendale</summary>
@@ -50,8 +79,19 @@
 <p>Intestazione: <code>campaign,provider_lead_id,submitted_at,privacy_notice,privacy,company,municipality,province,full_name,email,phone</code>.</p>
 <p>Usa il codice campagna già censito, la data originale in formato ISO 8601 con fuso orario e il riferimento all’informativa mostrata. La colonna privacy vale yes solo per le richieste di ricontatto documentate.</p>
 </details>
+<details>
+<summary>Importa contatti cold call o fiera</summary>
+<form method="post" enctype="multipart/form-data" action="<?= e($pageUrl($page)) ?>" class="workspace-filters">
+<input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+<label>File CSV <input type="file" name="leads" accept=".csv,text/csv" required></label>
+<button name="action" value="import_contacts">Importa contatti</button>
+</form>
+<p><code>id_contatto,origin,privacy_notice,privacy,company,municipality,province,full_name,email,phone</code></p>
+<p>Usa <code>cold_call</code> o <code>fiera</code> come fonte, un identificativo stabile per contatto e la conferma documentata come <code>yes</code>.</p>
+</details>
 <?php endif; ?>
 <form method="get" class="workspace-filters">
+<?php if ($kanban): ?><input name="vista" type="hidden" value="kanban"><?php endif; ?>
 <label>Stato
 <select name="stato">
 <option value="">Tutti gli stati</option>
@@ -80,10 +120,30 @@
 <?php if ($rows === []): ?>
 <p>Nessuna richiesta in questa pagina.</p>
 <?php else: ?>
-<?php foreach ($rows as [$lead, $record, $events]): ?>
-<article>
+<?php if ($kanban): ?><script defer src="/tcrm/?asset=kanban"></script><div class="tcrm-board" data-crm-board><?php endif; ?>
+<?php foreach ($kanban ? TPS_TCRM_STATES : ['' => ''] as $column => $label): ?>
+<?php if ($kanban): ?>
+<section class="tcrm-column" data-crm-stage="<?= e($column) ?>"><h2><?= e($label) ?></h2>
+<p>Previsione ponderata dei lead visibili:
+<?php $forecast = null; foreach ($rows as [, $candidate]) {
+    if ($candidate['commercial_state'] !== $column) continue;
+    $weighted = tpsTcrmPipelineAge($candidate, $policy)['weighted'];
+    if ($weighted !== null) $forecast = ($forecast ?? 0) + $weighted;
+} ?>
+<?= $forecast === null ? '—' : number_format($forecast / 100, 2, ',', '.') . ' €' ?></p>
+<?php endif; ?>
+<?php foreach ($rows as [$lead, $record, $events]):
+if ($kanban && $record['commercial_state'] !== $column) continue;
+$health = tpsTcrmPipelineAge($record, $policy);
+?>
+<article<?= $health['late'] ? ' class="tcrm-stalled"' : '' ?><?= $kanban ? ' draggable="true" data-lead-card="' . e($record['id']) . '"' : '' ?>>
 <h2><?= e($lead['company']['name']) ?></h2>
 <p><?= e($lead['company']['municipality']) ?> (<?= e($lead['company']['province']) ?>) · <?= e(TPS_TCRM_STATES[$record['commercial_state']] ?? $record['commercial_state']) ?></p>
+<p<?= $health['late'] ? ' class="tcrm-alert"' : '' ?>>
+<?= $health['late'] ? 'Da ricontattare · ' : '' ?><?= $health['days'] ?> giorni nella fase
+<?php if ($health['late'] && $record['account_id'] !== null): ?> · Visibile nella coda del commerciale assegnato<?php endif; ?>
+</p>
+<p>Probabilità <?= $health['probability'] ?>% · Valore ponderato <?= $health['weighted'] === null ? '—' : number_format($health['weighted'] / 100, 2, ',', '.') . ' €' ?></p>
 <dl>
 <dt>Referente</dt><dd><?= e($lead['contact']['full_name']) ?></dd>
 <dt>Email</dt><dd><?= e($lead['contact']['email']) ?></dd>
@@ -107,6 +167,10 @@ $operator = operationalFind($pdo, (int) $lead['acquisition']['operator_id']); ?>
 <form method="post" action="<?= e($pageUrl($page)) ?>">
 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
 <input type="hidden" name="lead" value="<?= e($record['id']) ?>">
+<input type="hidden" name="from_state" value="<?= e($record['commercial_state']) ?>">
+<label>Valore stimato (€) <input name="deal_value" inputmode="decimal" maxlength="12" value="<?= e($record['value_cents'] === null ? '' : number_format((int)$record['value_cents'] / 100, 2, '.', '')) ?>"></label>
+<label>Chiusura prevista <input type="date" name="expected_close" value="<?= e($record['expected_close'] ?? '') ?>"></label>
+<label>Etichette, separate da virgola <input name="tags" maxlength="300" value="<?= e($record['tags'] ?? '') ?>"></label>
 <label>Stato
 <select name="state">
 <?php foreach (TPS_TCRM_STATES as $status => $label): ?>
@@ -140,6 +204,9 @@ $operator = operationalFind($pdo, (int) $lead['acquisition']['operator_id']); ?>
 <?php endif; ?>
 </article>
 <?php endforeach; ?>
+<?php if ($kanban): ?></section><?php endif; ?>
+<?php endforeach; ?>
+<?php if ($kanban): ?></div><?php endif; ?>
 <?php endif; ?>
 <nav aria-label="Pagine delle richieste">
 <?php if ($page > 1): ?><a href="<?= e($pageUrl($page - 1)) ?>">Pagina precedente</a><?php endif; ?>

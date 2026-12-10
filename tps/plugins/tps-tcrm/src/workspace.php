@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/manual-lead.php';
+require_once __DIR__ . '/pipeline.php';
+require_once __DIR__ . '/csv.php';
 
 function tpsTcrmCanAssign(array $account): bool
 {
@@ -70,16 +72,21 @@ function tpsTcrmUpdate(PDO $db, array $account, array $input): void
         }
         $appointment = $date->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     }
+    $deal = array_key_exists('deal_value', $input) ? tpsTcrmDealInput($input) : null;
     $db->beginTransaction();
     try {
         $q = $db->prepare('SELECT commercial_state FROM fvp_leads WHERE id=? AND is_test=0 FOR UPDATE');
         $q->execute([$id]);
-        if ($q->fetchColumn() === false) throw new DomainException('Lead non accessibile.');
+        $previousState = $q->fetchColumn();
+        if ($previousState === false) throw new DomainException('Lead non accessibile.');
+        if (isset($input['from_state']) && $input['from_state'] !== $previousState) {
+            throw new InvalidArgumentException('Il lead è già cambiato. Aggiorna la scheda.');
+        }
         $q = $db->prepare('SELECT account_id FROM twc_p_tps_tcrm_assignment WHERE lead_id=?');
         $q->execute([$id]);
         $assigned = (int) $q->fetchColumn();
         if (!$canAssign && $assigned !== (int) $account['id']) throw new DomainException('Lead non accessibile.');
-        if ($canAssign) {
+        if ($canAssign && array_key_exists('assigned', $input)) {
             $target = filter_var($input['assigned'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
             if ($target === false) throw new InvalidArgumentException('Seleziona un commerciale valido.');
             if ($target > 0) {
@@ -95,6 +102,15 @@ function tpsTcrmUpdate(PDO $db, array $account, array $input): void
             $assigned = $target;
         }
         $db->prepare('UPDATE fvp_leads SET commercial_state=? WHERE id=?')->execute([$state, $id]);
+        if ($deal !== null) {
+            $db->prepare('INSERT INTO twc_p_tps_tcrm_pipeline (lead_id,value_cents,expected_close,tags)
+                VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE value_cents=?,expected_close=?,tags=?')
+                ->execute([$id, ...$deal, ...$deal]);
+        }
+        if ($state !== $previousState) {
+            $db->prepare('INSERT INTO twc_p_tps_tcrm_pipeline (lead_id,stage_since)
+                VALUES (?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE stage_since=UTC_TIMESTAMP()')->execute([$id]);
+        }
         $db->prepare('INSERT INTO twc_p_tps_tcrm_history (lead_id,actor_id,state,assigned_account,appointment_at,created_at)
             VALUES (?,?,?,?,?,UTC_TIMESTAMP())')->execute([$id, $account['id'], $state, $assigned ?: null, $appointment]);
         $db->commit();
@@ -123,14 +139,26 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
     $page = filter_var($_GET['pagina'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100000]]) ?: 1;
     $canAssign = tpsTcrmCanAssign($account);
     $filters = tpsTcrmFilters($_GET, $canAssign);
-    $pageUrl = static fn(int $number): string => '?' . http_build_query([...array_filter($filters), 'pagina' => $number]);
+    $kanban = ($_GET['vista'] ?? '') === 'kanban';
+    $asset = $_GET['asset'] ?? '';
+    if ($method === 'GET' && in_array($asset, ['kanban', 'pipeline-style'], true)) {
+        header($asset === 'kanban' ? 'Content-Type: application/javascript; charset=utf-8' : 'Content-Type: text/css; charset=utf-8');
+        readfile(__DIR__ . ($asset === 'kanban' ? '/kanban.js' : '/pipeline.css'));
+        exit;
+    }
+    $pageUrl = static fn(int $number): string => '?' . http_build_query([...array_filter($filters), ...($kanban ? ['vista'=>'kanban'] : []), 'pagina' => $number]);
     if ($method === 'POST') {
         if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
             http_response_code(403);
             exit('Operazione non autorizzata.');
         }
         try {
-            if (($_POST['action'] ?? '') === 'import_native') {
+            if (($_POST['action'] ?? '') === 'export_csv') {
+                tpsTcrmExport($pdo, $key, $account, $_POST['otp'] ?? null);
+            } elseif (($_POST['action'] ?? '') === 'save_policy') {
+                tpsTcrmSavePolicy($pdo, $account, $_POST);
+                $_SESSION['crm_notice'] = 'Regola di fase aggiornata.';
+            } elseif (in_array($_POST['action'] ?? '', ['import_native', 'import_contacts'], true)) {
                 if (!$canAssign) throw new DomainException();
                 $file = $_FILES['leads'] ?? [];
                 if (($file['error'] ?? null) !== UPLOAD_ERR_OK || ($file['size'] ?? 0) > 500000
@@ -141,7 +169,8 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
                 $csv = fopen($file['tmp_name'], 'rb');
                 if ($csv === false) throw new InvalidArgumentException('Il file non è leggibile.');
                 try {
-                    [$added, $duplicates] = tpsTcrmNativeImport($pdo, $key, $csv);
+                    [$added, $duplicates] = $_POST['action'] === 'import_native'
+                        ? tpsTcrmNativeImport($pdo, $key, $csv) : tpsTcrmImportContacts($pdo, $key, $account, $csv);
                 } finally {
                     fclose($csv);
                 }
@@ -164,6 +193,9 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
         header('Location: /tcrm/' . $pageUrl($page), true, 303);
         exit;
     }
+    $policy = tpsTcrmPipelinePolicy($pdo);
+    $exportAudit = roleAllows($account['role_id'], 'crm.manage')
+        ? $pdo->query('SELECT actor_id,row_count,created_at FROM twc_p_tps_tcrm_exports ORDER BY id DESC LIMIT 10')->fetchAll(PDO::FETCH_ASSOC) : [];
     $notice = $_SESSION['crm_notice'] ?? null;
     unset($_SESSION['crm_notice']);
     $staff = [];
@@ -198,7 +230,13 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
     if ($filters['assegnazione'] !== '') {
         $conditions[] = $filters['assegnazione'] === 'libero' ? 'a.account_id IS NULL' : 'a.account_id IS NOT NULL';
     }
-    $query = $pdo->prepare("SELECT l.id, l.payload, l.commercial_state, a.account_id FROM fvp_leads l
+    $query = $pdo->prepare("SELECT l.id,l.payload,l.commercial_state,l.created_at,a.account_id,p.value_cents,p.expected_close,p.tags,
+        COALESCE(p.stage_since,(SELECT MIN(cur.created_at) FROM twc_p_tps_tcrm_history cur
+            WHERE cur.lead_id=l.id AND cur.state=l.commercial_state
+            AND cur.id > (SELECT MAX(prior_stage.id) FROM twc_p_tps_tcrm_history prior_stage
+                WHERE prior_stage.lead_id=l.id AND prior_stage.state<>l.commercial_state))) AS stage_since
+        FROM fvp_leads l
+        LEFT JOIN twc_p_tps_tcrm_pipeline p ON p.lead_id=l.id
         LEFT JOIN twc_p_tps_tcrm_assignment a ON a.lead_id=l.id
         WHERE " . implode(' AND ', $conditions) . " ORDER BY l.created_at DESC, l.id DESC LIMIT 26 OFFSET $offset");
     $query->execute($params);
