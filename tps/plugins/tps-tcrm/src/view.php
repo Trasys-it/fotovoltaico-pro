@@ -55,7 +55,7 @@
 <label>Stato
 <select name="stato">
 <option value="">Tutti gli stati</option>
-<?php foreach (FVP_CRM_STATES as $status => $label): ?>
+<?php foreach (TPS_TCRM_STATES as $status => $label): ?>
 <option value="<?= e($status) ?>"<?= $status === $filters['stato'] ? ' selected' : '' ?>><?= e($label) ?></option>
 <?php endforeach; ?>
 </select></label>
@@ -83,12 +83,12 @@
 <?php foreach ($rows as [$lead, $record, $events]): ?>
 <article>
 <h2><?= e($lead['company']['name']) ?></h2>
-<p><?= e($lead['company']['municipality']) ?> (<?= e($lead['company']['province']) ?>) · <?= e(FVP_CRM_STATES[$record['commercial_state']] ?? $record['commercial_state']) ?></p>
+<p><?= e($lead['company']['municipality']) ?> (<?= e($lead['company']['province']) ?>) · <?= e(TPS_TCRM_STATES[$record['commercial_state']] ?? $record['commercial_state']) ?></p>
 <dl>
 <dt>Referente</dt><dd><?= e($lead['contact']['full_name']) ?></dd>
 <dt>Email</dt><dd><?= e($lead['contact']['email']) ?></dd>
 <dt>Telefono</dt><dd><?= e($lead['contact']['phone']) ?></dd>
-<dt>Fonte</dt><dd><?= e(fvpLeadOrigin($lead)) ?></dd>
+<dt>Fonte</dt><dd><?= e(tpsTcrmLeadOrigin($lead)) ?></dd>
 <?php if (!empty($lead['acquisition']['agent_id'])):
 $agent = operationalFind($pdo, (int) $lead['acquisition']['agent_id']); ?>
 <dt>Agente</dt><dd><?= e($agent['username'] ?? 'Agente Core #' . (int) $lead['acquisition']['agent_id']) ?></dd>
@@ -109,7 +109,7 @@ $operator = operationalFind($pdo, (int) $lead['acquisition']['operator_id']); ?>
 <input type="hidden" name="lead" value="<?= e($record['id']) ?>">
 <label>Stato
 <select name="state">
-<?php foreach (FVP_CRM_STATES as $status => $label): ?>
+<?php foreach (TPS_TCRM_STATES as $status => $label): ?>
 <option value="<?= e($status) ?>"<?= $status === $record['commercial_state'] ? ' selected' : '' ?>><?= e($label) ?></option>
 <?php endforeach; ?>
 </select></label>
@@ -131,7 +131,7 @@ $operator = operationalFind($pdo, (int) $lead['acquisition']['operator_id']); ?>
 <summary>Ultimi aggiornamenti</summary>
 <ul>
 <?php foreach ($events as $event): ?>
-<li><?= e($event['created_at']) ?> UTC · <?= e(FVP_CRM_STATES[$event['state']] ?? $event['state']) ?>
+<li><?= e($event['created_at']) ?> UTC · <?= e(TPS_TCRM_STATES[$event['state']] ?? $event['state']) ?>
 <?php if ($event['assigned_account'] !== null): ?> · Assegnato al commerciale #<?= (int) $event['assigned_account'] ?><?php endif; ?>
 <?php if ($event['appointment_at'] !== null): ?> · Visita <?= e((new DateTimeImmutable($event['appointment_at'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Europe/Rome'))->format('d/m/Y H:i')) ?><?php endif; ?></li>
 <?php endforeach; ?>

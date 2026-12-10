@@ -6,7 +6,7 @@ const FVP_LEAD_ORIGINS = [
     'cold_call' => 'Cold Call', 'agent' => 'Agente',
 ];
 
-function fvpLeadOrigin(array $lead): string
+function tpsTcrmLeadOrigin(array $lead): string
 {
     $entry = $lead['source_page'] ?? '';
     if (str_starts_with($entry, 'manual_')) return FVP_LEAD_ORIGINS[substr($entry, 7)] ?? 'Manuale';
@@ -14,9 +14,9 @@ function fvpLeadOrigin(array $lead): string
     return FVP_LEAD_ORIGINS[$channel] ?? ($channel === 'linkedin' ? 'LinkedIn' : 'Web');
 }
 
-function fvpCrmManualLead(PDO $db, string $key, array $account, array $input): bool
+function tpsTcrmManualLead(PDO $db, string $key, array $account, array $input): bool
 {
-    if (!fvpCrmCanAssign($account)) throw new DomainException();
+    if (!tpsTcrmCanAssign($account)) throw new DomainException();
     $origin = $input['origin'] ?? '';
     $nonce = $input['request_id'] ?? '';
     $notice = $input['privacy_notice'] ?? '';

@@ -23,9 +23,9 @@ foreach ([
     workspaceCheck(fvpWorkspaceAllowed(['role_id'=>$role], 'tcrm') === $crm, 'CRM role ' . $role);
     workspaceCheck(fvpWorkspaceAllowed(['role_id'=>$role], 'smm') === $smm, 'SMM role ' . $role);
 }
-workspaceCheck(fvpCrmFilters(['stato'=>'qualificato','assegnazione'=>'libero'], true)
+workspaceCheck(tpsTcrmFilters(['stato'=>'qualificato','assegnazione'=>'libero'], true)
     === ['stato'=>'qualificato','ingresso'=>'','assegnazione'=>'libero'], 'Backoffice filters');
-workspaceCheck(fvpCrmFilters(['stato'=>['nuovo'],'ingresso'=>'campagna','assegnazione'=>'assegnato'], false)
+workspaceCheck(tpsTcrmFilters(['stato'=>['nuovo'],'ingresso'=>'campagna','assegnazione'=>'assegnato'], false)
     === ['stato'=>'','ingresso'=>'campagna','assegnazione'=>''], 'Sales filters');
 if (!getenv('LEAD_TEST_DSN')) {
     echo "Workspace routes and role boundaries OK.\n";
@@ -43,26 +43,26 @@ function staffEnabled(array $account): bool { return true; }
 $db = new PDO(getenv('LEAD_TEST_DSN'), 'lead_test', 'lead_test', [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
 workspaceCheck($db->query('SELECT DATABASE()')->fetchColumn() === 'lead_test', 'Isolated database');
 leadSchema($db);
-fvpCrmSchema($db);
+tpsTcrmSchema($db);
 $id = leadUuid();
 $db->prepare("INSERT INTO fvp_leads (id,created_at,source_page,payload,fingerprint,request_key)
     VALUES (?,UTC_TIMESTAMP(),'direct','',?,?)")->execute([$id, bin2hex(random_bytes(32)), bin2hex(random_bytes(32))]);
 
 $backoffice = ['id'=>10,'role_id'=>'crm_backoffice'];
 $sales = ['id'=>11,'role_id'=>'salesperson'];
-fvpCrmUpdate($db, $backoffice, ['lead'=>$id,'state'=>'qualificato','assigned'=>'11']);
+tpsTcrmUpdate($db, $backoffice, ['lead'=>$id,'state'=>'qualificato','assigned'=>'11']);
 try {
-    fvpCrmUpdate($db, ['id'=>12,'role_id'=>'salesperson'], ['lead'=>$id,'state'=>'contattato']);
+    tpsTcrmUpdate($db, ['id'=>12,'role_id'=>'salesperson'], ['lead'=>$id,'state'=>'contattato']);
     throw new RuntimeException('An unrelated salesperson updated the lead');
 } catch (DomainException) {}
-fvpCrmUpdate($db, $sales, ['lead'=>$id,'state'=>'appuntamento','appointment'=>'2026-12-10T10:30','assigned'=>'12']);
+tpsTcrmUpdate($db, $sales, ['lead'=>$id,'state'=>'appuntamento','appointment'=>'2026-12-10T10:30','assigned'=>'12']);
 workspaceCheck((int)$db->query('SELECT account_id FROM twc_p_tps_tcrm_assignment')->fetchColumn() === 11, 'Unauthorized reassign');
 $history = $db->query('SELECT state, appointment_at FROM twc_p_tps_tcrm_history ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
 workspaceCheck(count($history) === 2 && $history[1]['state'] === 'appuntamento'
     && $history[1]['appointment_at'] === '2026-12-10 09:30:00', 'Appointment audit');
-fvpCrmUpdate($db, $backoffice, ['lead'=>$id,'state'=>'contattato','assigned'=>'12']);
+tpsTcrmUpdate($db, $backoffice, ['lead'=>$id,'state'=>'contattato','assigned'=>'12']);
 try {
-    fvpCrmUpdate($db, $sales, ['lead'=>$id,'state'=>'chiuso_vinto']);
+    tpsTcrmUpdate($db, $sales, ['lead'=>$id,'state'=>'chiuso_vinto']);
     throw new RuntimeException('Former assignee updated the lead');
 } catch (DomainException) {}
 echo "CRM assignment, reassignment, history and access checks OK.\n";
@@ -70,14 +70,14 @@ echo "CRM assignment, reassignment, history and access checks OK.\n";
 require __DIR__ . '/../tps/plugins/tps-tcrm/src/lead-import.php';
 $key = random_bytes(32);
 $csv = fopen('php://temp', 'w+b');
-fputcsv($csv, FVP_NATIVE_LEAD_COLUMNS, ',', '"', '');
+fputcsv($csv, TPS_TCRM_NATIVE_COLUMNS, ',', '"', '');
 $fixture = ['fb-autoconsumo-ads', bin2hex(random_bytes(6)), '2026-12-01T10:00:00+01:00',
     'meta-informativa-1', 'yes', 'Azienda sintetica', 'Bergamo', 'BG', 'Referente test', 'demo@example.invalid', '0000000000'];
 fputcsv($csv, $fixture, ',', '"', '');
 rewind($csv);
-workspaceCheck(fvpNativeLeadImport($db, $key, $csv) === [1,0], 'Import campaign lead');
+workspaceCheck(tpsTcrmNativeImport($db, $key, $csv) === [1,0], 'Import campaign lead');
 rewind($csv);
-workspaceCheck(fvpNativeLeadImport($db, $key, $csv) === [0,1], 'Import is idempotent');
+workspaceCheck(tpsTcrmNativeImport($db, $key, $csv) === [0,1], 'Import is idempotent');
 $q = $db->query("SELECT * FROM fvp_leads WHERE source_page='native_form' ORDER BY created_at DESC LIMIT 1");
 $row = $q->fetch(PDO::FETCH_ASSOC);
 $q->closeCursor();
@@ -87,14 +87,14 @@ workspaceCheck($row['smtp_state'] === 'disabled' && $row['created_at'] === '2026
     && $payload['campaign']['code'] === 'fb-autoconsumo-ads', 'Native acquisition metadata');
 ftruncate($csv, 0);
 rewind($csv);
-fputcsv($csv, FVP_NATIVE_LEAD_COLUMNS, ',', '"', '');
+fputcsv($csv, TPS_TCRM_NATIVE_COLUMNS, ',', '"', '');
 $fixture[1] = 'new-fixture';
 fputcsv($csv, $fixture, ',', '"', '');
 $fixture[4] = 'no';
 fputcsv($csv, $fixture, ',', '"', '');
 rewind($csv);
 try {
-    fvpNativeLeadImport($db, $key, $csv);
+    tpsTcrmNativeImport($db, $key, $csv);
     throw new RuntimeException('Imported a file with undocumented privacy evidence.');
 } catch (InvalidArgumentException $expected) {
     workspaceCheck(str_contains($expected->getMessage(), 'Riga 3'), 'CSV error line');
@@ -112,19 +112,19 @@ $manual = [
     'full_name'=>'Referente Uno', 'email'=>'uno@example.invalid', 'phone'=>'0000000000',
     'referents'=>[['full_name'=>'Referente Due','email'=>'due@example.invalid','phone'=>'0000000001']],
 ];
-workspaceCheck(fvpCrmManualLead($db, $key, $backoffice, $manual), 'Manual agent lead');
-workspaceCheck(!fvpCrmManualLead($db, $key, $backoffice, $manual), 'Manual replay');
+workspaceCheck(tpsTcrmManualLead($db, $key, $backoffice, $manual), 'Manual agent lead');
+workspaceCheck(!tpsTcrmManualLead($db, $key, $backoffice, $manual), 'Manual replay');
 $row = $db->query("SELECT payload,commercial_state FROM fvp_leads WHERE source_page='manual_agent'")->fetch(PDO::FETCH_ASSOC);
 $record = leadDecode($row['payload'], $key);
 workspaceCheck($row['commercial_state'] === 'nuovo' && $record['acquisition']['agent_id'] === 15
     && $record['acquisition']['operator_id'] === $backoffice['id']
     && count($record['referents']) === 1 && $record['privacy']['acknowledged_at'] === null, 'Manual data and Core ids');
 try {
-    fvpCrmManualLead($db, $key, $sales, $manual);
+    tpsTcrmManualLead($db, $key, $sales, $manual);
     throw new RuntimeException('Unexpected manual entry by the salesperson');
 } catch (DomainException) {}
 try {
-    fvpCrmManualLead($db, $key, $backoffice, array_replace($manual, ['agent'=>'11']));
+    tpsTcrmManualLead($db, $key, $backoffice, array_replace($manual, ['agent'=>'11']));
     throw new RuntimeException('Accepted a non-agent as referral agent');
 } catch (InvalidArgumentException) {}
 echo "Manual acquisition, contact validation, role and Core agent reference OK.\n";
@@ -160,7 +160,7 @@ $runtime->activate('tps-tcrm');
 $runtime->activate('tps-smm');
 workspaceCheck($runtime->boot() === [] && isset($runtime->services['tps-tcrm.workspace'], $runtime->services['tps-smm.workspace']), 'Runtime services');
 workspaceCheck((int)$db->query('SELECT COUNT(*) FROM twc_p_tps_tcrm_history WHERE id=999')->fetchColumn() === 1, 'Legacy history copied');
-fvpCrmMigrate($db);
+tpsTcrmMigrate($db);
 workspaceCheck((int)$db->query('SELECT COUNT(*) FROM twc_p_tps_tcrm_history WHERE id=999')->fetchColumn() === 1, 'Migration replay');
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($fixtureRoot, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $file) {
     if ($file->isDir()) rmdir($file->getPathname()); else unlink($file->getPathname());

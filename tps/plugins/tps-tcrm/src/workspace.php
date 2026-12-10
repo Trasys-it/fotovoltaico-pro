@@ -2,18 +2,18 @@
 declare(strict_types=1);
 require_once __DIR__ . '/manual-lead.php';
 
-function fvpCrmCanAssign(array $account): bool
+function tpsTcrmCanAssign(array $account): bool
 {
     return roleAllows($account['role_id'], 'crm.manage') || roleAllows($account['role_id'], 'crm.qualify');
 }
 
-const FVP_CRM_STATES = [
+const TPS_TCRM_STATES = [
     'nuovo' => 'Nuovo', 'qualificato' => 'Qualificato', 'contattato' => 'Contattato',
     'appuntamento' => 'Appuntamento', 'chiuso_vinto' => 'Chiuso con esito positivo',
     'chiuso_perso' => 'Chiuso senza esito',
 ];
 
-function fvpCrmSchema(PDO $db): void
+function tpsTcrmSchema(PDO $db): void
 {
     $db->exec("CREATE TABLE IF NOT EXISTS twc_p_tps_tcrm_assignment (
         lead_id CHAR(36) CHARACTER SET ascii NOT NULL PRIMARY KEY, account_id BIGINT UNSIGNED NOT NULL,
@@ -27,9 +27,9 @@ function fvpCrmSchema(PDO $db): void
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
-function fvpCrmMigrate(PDO $db): void
+function tpsTcrmMigrate(PDO $db): void
 {
-    fvpCrmSchema($db);
+    tpsTcrmSchema($db);
     $exists = $db->prepare('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
     $db->beginTransaction();
     try {
@@ -51,14 +51,14 @@ function fvpCrmMigrate(PDO $db): void
     }
 }
 
-function fvpCrmUpdate(PDO $db, array $account, array $input): void
+function tpsTcrmUpdate(PDO $db, array $account, array $input): void
 {
     $id = $input['lead'] ?? '';
     $state = $input['state'] ?? '';
-    $canAssign = fvpCrmCanAssign($account);
+    $canAssign = tpsTcrmCanAssign($account);
     $sales = roleAllows($account['role_id'], 'crm.leads');
     if ((!$canAssign && !$sales) || !is_string($id) || !preg_match('/^[a-f0-9-]{36}$/D', $id)
-        || !is_string($state) || !isset(FVP_CRM_STATES[$state])) {
+        || !is_string($state) || !isset(TPS_TCRM_STATES[$state])) {
         throw new InvalidArgumentException('Dati della richiesta non validi.');
     }
     $appointment = null;
@@ -104,13 +104,13 @@ function fvpCrmUpdate(PDO $db, array $account, array $input): void
     }
 }
 
-function fvpCrmFilters(array $input, bool $canAssign): array
+function tpsTcrmFilters(array $input, bool $canAssign): array
 {
     $state = $input['stato'] ?? '';
     $assigned = $input['assegnazione'] ?? '';
     $entry = $input['ingresso'] ?? '';
     return [
-        'stato' => is_string($state) && isset(FVP_CRM_STATES[$state]) ? $state : '',
+        'stato' => is_string($state) && isset(TPS_TCRM_STATES[$state]) ? $state : '',
         'ingresso' => in_array($entry, ['sito', 'campagna', 'manuale'], true) ? $entry : '',
         'assegnazione' => $canAssign && in_array($assigned, ['libero', 'assegnato'], true) ? $assigned : '',
     ];
@@ -121,8 +121,8 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
     $rows = [];
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $page = filter_var($_GET['pagina'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100000]]) ?: 1;
-    $canAssign = fvpCrmCanAssign($account);
-    $filters = fvpCrmFilters($_GET, $canAssign);
+    $canAssign = tpsTcrmCanAssign($account);
+    $filters = tpsTcrmFilters($_GET, $canAssign);
     $pageUrl = static fn(int $number): string => '?' . http_build_query([...array_filter($filters), 'pagina' => $number]);
     if ($method === 'POST') {
         if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
@@ -141,16 +141,16 @@ function fvpTcrmPage(PDO $pdo, string $key, array $account): void
                 $csv = fopen($file['tmp_name'], 'rb');
                 if ($csv === false) throw new InvalidArgumentException('Il file non è leggibile.');
                 try {
-                    [$added, $duplicates] = fvpNativeLeadImport($pdo, $key, $csv);
+                    [$added, $duplicates] = tpsTcrmNativeImport($pdo, $key, $csv);
                 } finally {
                     fclose($csv);
                 }
                 $_SESSION['crm_notice'] = "$added richieste importate, $duplicates già presenti.";
             } elseif (($_POST['action'] ?? '') === 'create_manual') {
-                $added = fvpCrmManualLead($pdo, $key, $account, $_POST);
+                $added = tpsTcrmManualLead($pdo, $key, $account, $_POST);
                 $_SESSION['crm_notice'] = $added ? 'Lead inserito.' : 'Lead già inserito.';
             } else {
-                fvpCrmUpdate($pdo, $account, $_POST);
+                tpsTcrmUpdate($pdo, $account, $_POST);
                 $_SESSION['crm_notice'] = 'Richiesta aggiornata.';
             }
         } catch (LeadInputError $error) {

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+const FVP_TPS_WORKSPACE_BRIDGE = 1;
+
 function fvpWorkspacePath(mixed $area): ?string
 {
     return match ($area) {
