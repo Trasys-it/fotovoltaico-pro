@@ -82,7 +82,7 @@ $q = $db->query("SELECT * FROM fvp_leads WHERE source_page='native_form' ORDER B
 $row = $q->fetch(PDO::FETCH_ASSOC);
 $q->closeCursor();
 $payload = leadDecode($row['payload'], $key);
-workspaceCheck($row['smtp_state'] === 'disabled' && $row['created_at'] === '2026-12-01 09:00:00'
+workspaceCheck($row['smtp_state'] === 'pending' && $row['created_at'] === '2026-12-01 09:00:00'
     && $payload['privacy']['notice_version'] === 'meta-informativa-1'
     && $payload['campaign']['code'] === 'fb-autoconsumo-ads', 'Native acquisition metadata');
 ftruncate($csv, 0);

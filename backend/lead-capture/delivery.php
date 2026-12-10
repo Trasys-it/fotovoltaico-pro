@@ -3,27 +3,17 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/bootstrap.php';
 
-function leadEmail(array $payload, bool $test, array $smtp): void
+function leadEmail(array $payload, bool $test, array $smtp, string $recipient): void
 {
-    $company = $payload['company'];
-    $name = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $company['name']);
-    $name = substr(preg_replace('/[^\x20-\x7e]/', '', $name ?: 'Azienda'), 0, 100);
-    $subject = ($test ? '[TEST] ' : '') . 'Nuovo lead B2B - ' . $name . ' - ' . $company['province'];
-    $contact = $payload['contact'];
-    $energy = $payload['energy'];
     $lines = [
-        $test ? 'TEST sintetico, nessun ricontatto richiesto.' : 'Richiesta di ricontatto Fotovoltaico Pro',
-        'Codice: ' . $payload['external_id'], 'Data: ' . $payload['created_at'],
+        $test ? 'Notifica di prova del CRM.' : 'È disponibile un nuovo contatto in Trasys CRM.',
+        'Codice: ' . $payload['external_id'],
+        'Data: ' . $payload['created_at'],
         'Origine: ' . $payload['source_page'],
-        'Campagna: ' . ($payload['campaign']['code'] ?? 'non attribuita'), 'Ragione sociale: ' . $company['name'],
-        'Partita IVA: ' . $company['vat_number'], 'Settore: ' . $company['sector'],
-        'Sede operativa: ' . $company['municipality'] . ' (' . $company['province'] . ')',
-        'Referente: ' . $contact['full_name'], 'Ruolo: ' . $contact['role'], 'Telefono: ' . $contact['phone'],
-        'Email: ' . $contact['email'], 'Fascia oraria: ' . $contact['preferred_contact_time'],
-        'Spesa elettrica mensile: ' . $energy['monthly_bill_range'], 'Copertura: ' . $energy['roof_availability'],
-        'Informativa: ' . $payload['privacy']['notice_version'], 'Note: ' . $payload['notes'],
+        'Campagna: ' . ($payload['campaign']['code'] ?? 'non attribuita'),
+        'Apri Trasys CRM: https://fotovoltaicopro.it/tcrm/',
     ];
-    smtpSendText($smtp, LEAD_RECIPIENT, $subject, implode("\n", $lines));
+    smtpSendText($smtp, $recipient, ($test ? '[TEST] ' : '') . 'Fotovoltaico Pro - Nuovo lead', implode("\n", $lines));
 }
 
 function leadCrmPost(array $config, array $payload): int
@@ -82,7 +72,7 @@ function leadDeliver(PDO $db, string $id, string $channel, string $key, callable
             $result = $send(leadDecode($row['payload'], $key), (bool)$row['is_test']);
             $state = $result === 'pending' && $attempt >= 5 ? 'failed' : $result;
         } catch (Throwable $error) {
-            error_log('FVP lead delivery ' . $channel . ': ' . get_class($error));
+            error_log('FVP lead delivery ' . $channel . ': ' . ($channel === 'smtp' ? smtpSafeError($error) : get_class($error)));
         }
         $db->prepare("UPDATE fvp_leads SET {$channel}_state=?, {$channel}_next=? WHERE id=?")
             ->execute([$state, $state === 'pending' ? $next : null, $id]);

@@ -37,7 +37,7 @@ function fvpWorkspace(PDO $pdo, string $dir, string $area, array $account): neve
         http_response_code(503);
         exit('Plugin non attivo. Verifica lo stato nella Dashboard Tecnica.');
     }
-    require_once __DIR__ . '/lead-capture/core.php';
+    require_once __DIR__ . '/lead-capture/delivery.php';
     $key = keyRead($dir);
     leadSchema($pdo);
 

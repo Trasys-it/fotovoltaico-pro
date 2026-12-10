@@ -1,5 +1,21 @@
 <?php if (!defined('FVP_WORKSPACE') || !isset($rows, $account)) { http_response_code(404); exit; } ?>
 <p>Richieste aziendali</p>
+<?php if ($canManageNotifications): ?>
+<details>
+<summary>Opzioni · Notifiche lead</summary>
+<form method="post" action="<?= e($pageUrl($page)) ?>" class="workspace-filters">
+<input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+<label>Email per le notifiche dei lead
+<input type="email" name="notification_email" value="<?= e($notificationEmail) ?>" required maxlength="254">
+</label>
+<button name="action" value="save_notifications">Salva destinatario</button>
+<button name="action" value="test_notification" formnovalidate>Prova sul destinatario salvato</button>
+</form>
+<p>Avvisi accettati dal server email: <?= (int) ($notificationStates['sent'] ?? 0) ?>.
+In attesa: <?= (int) ($notificationStates['pending'] ?? 0) ?>.
+Non riusciti: <?= (int) ($notificationStates['failed'] ?? 0) ?>.</p>
+</details>
+<?php endif; ?>
 <?php if ($canAssign): ?>
 <details>
 <summary>Nuovo lead aziendale</summary>
