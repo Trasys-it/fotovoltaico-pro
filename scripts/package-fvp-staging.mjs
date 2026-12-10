@@ -21,7 +21,7 @@ for(const root of ['backend/content','backend/content-schemas','backend/editor']
  for(const f of await walk(root))await copy(f,out+'/public/'+f);
 }
 const pluginRoot = out + '/public/backend/plugins';
-for (const id of ['tps-image-optimizer', 'tps-newsletter-social', 'tps-seo-manager']) {
+for (const id of ['tps-image-optimizer', 'tps-newsletter-social', 'tps-seo-manager', 'tps-tcrm', 'tps-smm']) {
  const source = 'tps/plugins/' + id;
  for (const file of await walk(source)) {
   const relative = file.slice(source.length + 1);

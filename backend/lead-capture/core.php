@@ -179,8 +179,13 @@ function leadAccept(PDO $db, array $fields, string $source, string $request, str
         ];
         if ($campaign !== null) $payload['campaign'] = $campaign;
         if ($acquisition !== null) {
-            $payload['source_page'] = 'native_form';
-            $payload['privacy'] = ['notice_version' => $acquisition['notice'], 'acknowledged_at' => $date];
+            $payload['source_page'] = $acquisition['entry'] ?? 'native_form';
+            $payload['privacy'] = ['notice_version' => $acquisition['notice'],
+                'acknowledged_at' => isset($acquisition['operator_id']) ? null : $date];
+            if (isset($acquisition['operator_id'])) {
+                $payload['acquisition'] = ['operator_id' => $acquisition['operator_id'],
+                    'agent_id' => $acquisition['agent_id'] ?? null];
+            }
         }
         $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $encrypted = $nonce . sodium_crypto_secretbox(leadJson($payload), $nonce, $key);
