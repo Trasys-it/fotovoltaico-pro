@@ -5,6 +5,7 @@ import json
 import os
 import re
 import ssl
+import socket
 import sys
 import subprocess
 from tempfile import TemporaryDirectory
@@ -108,7 +109,15 @@ def install(root, form_only=False, workspaces=False, funnels=False, catalog=Fals
         raise ValueError("Homepage or calculator regression in package")
 
     with FTP_TLS(context=ssl.create_default_context(), timeout=30) as ftp:
-        ftp.connect(host)
+        try:
+            ftp.connect(host)
+        except socket.gaierror:
+            if not notifications:
+                raise
+            ftp.connect("46.254.34.89")
+            # Preserve SNI and verify the configured hostname before login.
+            ftp.host = host
+        ftp.auth()
         ftp.login(user, os.environ["FTP_PASSWORD"])
         ftp.prot_p()
 

@@ -49,12 +49,16 @@ jobs:
           FTP_PRODUCTION_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
           FTP_PRODUCTION_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
           FTP_PRODUCTION_INBOX_PASSWORD: ${{ secrets.FTP_PRODUCTION_INBOX_PASSWORD }}
+          NOTIFICATION_RELEASE: ${{ github.event.head_commit.message == 'Publish Trasys CRM lead notifications' }}
         run: |
           set -euo pipefail
           test "$FTP_SERVER" = ns800.seeoux.com
           test "$FTP_PRODUCTION_USERNAME" = deploy-production@fotovoltaicopro.it
           test -n "$FTP_PRODUCTION_PASSWORD" && test -n "$FTP_PRODUCTION_INBOX_PASSWORD"
           ftp=(curl --fail --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60 --retry 3 --retry-all-errors --retry-max-time 60)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$NOTIFICATION_RELEASE" == true ]] && ! getent ahostsv4 "$FTP_SERVER" >/dev/null; then
+            ftp+=(--resolve "$FTP_SERVER:21:46.254.34.89")
+          fi
           "${ftp[@]}" --user "$FTP_PRODUCTION_USERNAME:$FTP_PRODUCTION_PASSWORD" \
             --output /dev/null "ftp://$FTP_SERVER:21/index.html"
           echo "Production document root is reachable over FTPS."
