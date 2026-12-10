@@ -1,10 +1,13 @@
 """Install only the Lead Capture overlay over the existing production FTPS account."""
+import hashlib
 import io
 import json
 import os
 import re
 import ssl
 import sys
+import subprocess
+from tempfile import TemporaryDirectory
 from ftplib import FTP_TLS, error_perm
 from pathlib import Path
 from urllib.error import HTTPError
@@ -50,7 +53,7 @@ def verify_workspace(area):
     raise RuntimeError(f"Anonymous access gate failed for /{area}/")
 
 
-def install(root, form_only=False, workspaces=False, funnels=False, catalog=False):
+def install(root, form_only=False, workspaces=False, funnels=False, catalog=False, notifications=False):
     host, user = os.environ["FTP_SERVER"], os.environ["FTP_USERNAME"]
     if (host, user) != ("ns800.seeoux.com", f"deploy-production@{HOST}"):
         raise ValueError("Unexpected production FTPS destination")
@@ -92,8 +95,16 @@ def install(root, form_only=False, workspaces=False, funnels=False, catalog=Fals
             plugin_assets.extend(path.relative_to(root).as_posix() for path in sorted(plugin_root.rglob("*")) if path.is_file())
         directories = tuple(dict.fromkeys([*directories, *[str(Path(name).parent) for name in plugin_assets]]))
         backend = sorted(plugin_assets, key=lambda name: name.endswith("/twc-plugin.json"))
+    if notifications:
+        directories = ()
+        blog, pages, assets, added_pages = [], [], [], []
+        backend += ["backend/operational-workspaces.php", "backend/operational-workspace-view.php"]
+        backend += sorted(path.relative_to(root).as_posix()
+                          for path in (root / "backend/plugins/tps-tcrm").rglob("*") if path.is_file())
+        if "backend/plugins/tps-tcrm/.twc-files.json" not in backend:
+            raise RuntimeError("TCRM integrity manifest missing")
     changes = {name: (root / name).read_bytes() for name in [*assets, *backend, *added_pages, *pages]}
-    if not (workspaces or funnels or catalog) and not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
+    if not (workspaces or funnels or catalog or notifications) and not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
         raise ValueError("Homepage or calculator regression in package")
 
     with FTP_TLS(context=ssl.create_default_context(), timeout=30) as ftp:
@@ -134,8 +145,32 @@ def install(root, form_only=False, workspaces=False, funnels=False, catalog=Fals
                 raise
 
         backup = {name: read(name, name not in pages) for name in changes}
-        if not (workspaces or funnels or catalog) and not form_only and b'fvp-home-20261208' not in backup["index.html"]:
+        if not (workspaces or funnels or catalog or notifications) and not form_only and b'fvp-home-20261208' not in backup["index.html"]:
             raise ValueError("Unexpected live homepage version")
+        if notifications:
+            expected_legacy = {'backend/operational-workspaces.php': 'f24d578b9cf735079b8bc59864990ac92e967af0e1dda32ac0407eb40867b03b', 'backend/operational-workspace-view.php': '29e48d4052c9ab9d1dff217d94398d91abffdbcd376b9f40100e9a20610c35e4'}
+            previous = {name: backup[name] for name in expected_legacy}
+            gateway = "backend/operational-workspaces.php"
+            template = "backend/operational-workspace-view.php"
+            native_before = changes[gateway].replace(b"'/lead-capture/delivery.php'", b"'/lead-capture/core.php'")
+            if previous[gateway] in (native_before, changes[gateway]) and previous[template] == changes[template]:
+                # Use the packaged native gateway and the updated plugin.
+                pass
+            elif all(value is not None and hashlib.sha256(value).hexdigest() == expected_legacy[name]
+                     for name, value in previous.items()):
+                patch = Path("scripts/fvp-notifications-legacy.patch").resolve()
+                with TemporaryDirectory() as work:
+                    for name, value in previous.items():
+                        path = Path(work) / name
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(value)
+                    subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", str(patch)], cwd=work, check=True)
+                    for name in previous:
+                        path = Path(work) / name
+                        subprocess.run(["php", "-l", str(path)], check=True)
+                        changes[name] = path.read_bytes()
+            else:
+                raise RuntimeError("Unrecognised live CRM gateway; no files changed")
         # Keep editorial content already published from the TPS editor.
         css = Path("src/styles/lead-capture.css").read_bytes()
         for name in blog:
@@ -151,7 +186,7 @@ def install(root, form_only=False, workspaces=False, funnels=False, catalog=Fals
                 touched.append(name)
                 if read(name) != value:
                     raise RuntimeError("FTPS verification failed for " + name)
-                if not (workspaces or funnels or catalog) and name == backend[-1]:
+                if not (workspaces or funnels or catalog or notifications) and name == backend[-1]:
                     readiness = json.loads(live(name))
                     if readiness.get("noticeVersion") != VERSION or not readiness.get("csrf"):
                         raise RuntimeError("Lead Capture storage readiness failed")
@@ -166,6 +201,12 @@ def install(root, form_only=False, workspaces=False, funnels=False, catalog=Fals
                 public_checks = []
                 for area in ("tcrm", "smm"):
                     verify_workspace(area)
+            if notifications:
+                verify_workspace("tcrm")
+                readiness = json.loads(live("backend/lead-capture/submit.php"))
+                if readiness.get("noticeVersion") != VERSION or not readiness.get("csrf"):
+                    raise RuntimeError("Lead Capture storage readiness failed")
+                public_checks = []
             if catalog:
                 public_checks = [("backend/", b'name="csrf"')]
             if funnels:
@@ -189,4 +230,4 @@ def install(root, form_only=False, workspaces=False, funnels=False, catalog=Fals
 
 
 if __name__ == "__main__":
-    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:], workspaces="--workspaces" in sys.argv[2:], funnels="--funnels" in sys.argv[2:], catalog="--plugin-catalog" in sys.argv[2:])
+    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:], workspaces="--workspaces" in sys.argv[2:], funnels="--funnels" in sys.argv[2:], catalog="--plugin-catalog" in sys.argv[2:], notifications="--notifications" in sys.argv[2:])
