@@ -352,7 +352,7 @@ jobs:
           echo "Homepage and all three versioned photographs verified over HTTPS."
 
   publish-lead-capture:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && (github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production' || github.event.head_commit.message == 'Publish Fotovoltaico Pro social campaign attribution' || github.event.head_commit.message == 'Publish Fotovoltaico Pro CRM and SMM workspaces' || github.event.head_commit.message == 'Publish Fotovoltaico Pro lead funnels')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && (github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production' || github.event.head_commit.message == 'Publish Fotovoltaico Pro social campaign attribution' || github.event.head_commit.message == 'Publish Fotovoltaico Pro CRM and SMM workspaces' || github.event.head_commit.message == 'Publish Fotovoltaico Pro lead funnels' || github.event.head_commit.message == 'Register TPS CRM and SMM plugins in production')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -376,5 +376,7 @@ jobs:
             options+=(--workspaces)
           elif [[ "$(git log -1 --format=%s)" == 'Publish Fotovoltaico Pro lead funnels' ]]; then
             options+=(--funnels)
+          elif [[ "$(git log -1 --format=%s)" == 'Register TPS CRM and SMM plugins in production' ]]; then
+            options+=(--plugin-catalog)
           fi
           python3 scripts/publish-lead-capture.py "$RUNNER_TEMP/lead-public" "${options[@]}"

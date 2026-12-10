@@ -50,7 +50,7 @@ def verify_workspace(area):
     raise RuntimeError(f"Anonymous access gate failed for /{area}/")
 
 
-def install(root, form_only=False, workspaces=False, funnels=False):
+def install(root, form_only=False, workspaces=False, funnels=False, catalog=False):
     host, user = os.environ["FTP_SERVER"], os.environ["FTP_USERNAME"]
     if (host, user) != ("ns800.seeoux.com", f"deploy-production@{HOST}"):
         raise ValueError("Unexpected production FTPS destination")
@@ -81,8 +81,19 @@ def install(root, form_only=False, workspaces=False, funnels=False):
             "backend/operational-workspaces.css", "backend/operational-workspace-view.php",
             "backend/operational-workspaces.php",
         ]
+    if catalog:
+        directories = ("backend/plugins/tps-tcrm", "backend/plugins/tps-smm")
+        blog, pages, assets, added_pages, backend = [], [], [], [], []
+        plugin_assets = []
+        for directory in directories:
+            plugin_root = root / directory
+            if not (plugin_root / ".twc-files.json").is_file():
+                raise RuntimeError("Plugin integrity manifest missing for " + directory)
+            plugin_assets.extend(path.relative_to(root).as_posix() for path in sorted(plugin_root.rglob("*")) if path.is_file())
+        directories = tuple(dict.fromkeys([*directories, *[str(Path(name).parent) for name in plugin_assets]]))
+        backend = sorted(plugin_assets, key=lambda name: name.endswith("/twc-plugin.json"))
     changes = {name: (root / name).read_bytes() for name in [*assets, *backend, *added_pages, *pages]}
-    if not (workspaces or funnels) and not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
+    if not (workspaces or funnels or catalog) and not form_only and (b'fvp-home-20261208' not in changes["index.html"] or b'Come leggere la stima del risparmio' not in changes["configuratore/index.html"]):
         raise ValueError("Homepage or calculator regression in package")
 
     with FTP_TLS(context=ssl.create_default_context(), timeout=30) as ftp:
@@ -123,7 +134,7 @@ def install(root, form_only=False, workspaces=False, funnels=False):
                 raise
 
         backup = {name: read(name, name not in pages) for name in changes}
-        if not (workspaces or funnels) and not form_only and b'fvp-home-20261208' not in backup["index.html"]:
+        if not (workspaces or funnels or catalog) and not form_only and b'fvp-home-20261208' not in backup["index.html"]:
             raise ValueError("Unexpected live homepage version")
         # Keep editorial content already published from the TPS editor.
         css = Path("src/styles/lead-capture.css").read_bytes()
@@ -140,7 +151,7 @@ def install(root, form_only=False, workspaces=False, funnels=False):
                 touched.append(name)
                 if read(name) != value:
                     raise RuntimeError("FTPS verification failed for " + name)
-                if not (workspaces or funnels) and name == backend[-1]:
+                if not (workspaces or funnels or catalog) and name == backend[-1]:
                     readiness = json.loads(live(name))
                     if readiness.get("noticeVersion") != VERSION or not readiness.get("csrf"):
                         raise RuntimeError("Lead Capture storage readiness failed")
@@ -155,6 +166,8 @@ def install(root, form_only=False, workspaces=False, funnels=False):
                 public_checks = []
                 for area in ("tcrm", "smm"):
                     verify_workspace(area)
+            if catalog:
+                public_checks = [("backend/", b'name="csrf"')]
             if funnels:
                 readiness = json.loads(live("backend/lead-capture/submit.php"))
                 if readiness.get("noticeVersion") != VERSION or not readiness.get("csrf"):
@@ -176,4 +189,4 @@ def install(root, form_only=False, workspaces=False, funnels=False):
 
 
 if __name__ == "__main__":
-    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:], workspaces="--workspaces" in sys.argv[2:], funnels="--funnels" in sys.argv[2:])
+    install(Path(sys.argv[1]), form_only="--form-only" in sys.argv[2:], workspaces="--workspaces" in sys.argv[2:], funnels="--funnels" in sys.argv[2:], catalog="--plugin-catalog" in sys.argv[2:])

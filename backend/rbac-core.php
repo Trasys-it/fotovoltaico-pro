@@ -11,6 +11,7 @@ function roleCatalog():array{return [
  'marketing'=>['Marketing',['dashboard.view','profile.self','marketing.manage','analytics.view']],
  'social_media_manager'=>['Social Media Manager',['dashboard.view','profile.self','smm.view']],
  'crm_backoffice'=>['Backoffice CRM',['dashboard.view','profile.self','crm.qualify']],
+ 'crm_agent'=>['Agente CRM',['dashboard.view','profile.self']],
  'commercial_director'=>['Direttore Commerciale / Supervisor',['dashboard.view','profile.self','sales.supervise','discount.approve','below_cost.approve','inventory.adjust']],
  'area_manager'=>['Area Manager',['dashboard.view','profile.self','sales.area','discount.approve','inventory.adjust']],
  'store_manager'=>['Store Manager',['dashboard.view','profile.self','sales.store','discount.within_limit']],

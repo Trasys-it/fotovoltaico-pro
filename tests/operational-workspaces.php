@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/../backend/rbac-core.php';
 require __DIR__ . '/../backend/operational-workspaces.php';
+require __DIR__ . '/../tps/plugins/tps-tcrm/src/workspace.php';
 
 function workspaceCheck(bool $valid, string $test): void
 {
@@ -34,6 +35,7 @@ require __DIR__ . '/../backend/lead-capture/core.php';
 
 function operationalFind(PDO $db, int $id): ?array
 {
+    if ($id === 15) return ['id'=>15, 'role_id'=>'crm_agent'];
     return in_array($id, [11,12], true) ? ['id'=>$id, 'role_id'=>'salesperson'] : null;
 }
 function staffEnabled(array $account): bool { return true; }
@@ -54,8 +56,8 @@ try {
     throw new RuntimeException('An unrelated salesperson updated the lead');
 } catch (DomainException) {}
 fvpCrmUpdate($db, $sales, ['lead'=>$id,'state'=>'appuntamento','appointment'=>'2026-12-10T10:30','assigned'=>'12']);
-workspaceCheck((int)$db->query('SELECT account_id FROM fvp_crm_assignment')->fetchColumn() === 11, 'Unauthorized reassign');
-$history = $db->query('SELECT state, appointment_at FROM fvp_crm_history ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+workspaceCheck((int)$db->query('SELECT account_id FROM twc_p_tps_tcrm_assignment')->fetchColumn() === 11, 'Unauthorized reassign');
+$history = $db->query('SELECT state, appointment_at FROM twc_p_tps_tcrm_history ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
 workspaceCheck(count($history) === 2 && $history[1]['state'] === 'appuntamento'
     && $history[1]['appointment_at'] === '2026-12-10 09:30:00', 'Appointment audit');
 fvpCrmUpdate($db, $backoffice, ['lead'=>$id,'state'=>'contattato','assigned'=>'12']);
@@ -65,7 +67,7 @@ try {
 } catch (DomainException) {}
 echo "CRM assignment, reassignment, history and access checks OK.\n";
 
-require __DIR__ . '/../backend/operational-lead-import.php';
+require __DIR__ . '/../tps/plugins/tps-tcrm/src/lead-import.php';
 $key = random_bytes(32);
 $csv = fopen('php://temp', 'w+b');
 fputcsv($csv, FVP_NATIVE_LEAD_COLUMNS, ',', '"', '');
@@ -101,3 +103,67 @@ workspaceCheck((int)$db->query("SELECT COUNT(*) FROM fvp_leads WHERE source_page
     'Reject entire file on invalid row');
 fclose($csv);
 echo "Native funnel campaign attribution, import validation and deduplication OK.\n";
+
+
+$manual = [
+    'origin'=>'agent', 'agent'=>'15', 'request_id'=>bin2hex(random_bytes(16)),
+    'privacy_notice'=>'fvp-ref-1', 'privacy'=>'yes',
+    'company'=>'Azienda agente', 'municipality'=>'Seriate', 'province'=>'BG',
+    'full_name'=>'Referente Uno', 'email'=>'uno@example.invalid', 'phone'=>'0000000000',
+    'referents'=>[['full_name'=>'Referente Due','email'=>'due@example.invalid','phone'=>'0000000001']],
+];
+workspaceCheck(fvpCrmManualLead($db, $key, $backoffice, $manual), 'Manual agent lead');
+workspaceCheck(!fvpCrmManualLead($db, $key, $backoffice, $manual), 'Manual replay');
+$row = $db->query("SELECT payload,commercial_state FROM fvp_leads WHERE source_page='manual_agent'")->fetch(PDO::FETCH_ASSOC);
+$record = leadDecode($row['payload'], $key);
+workspaceCheck($row['commercial_state'] === 'nuovo' && $record['acquisition']['agent_id'] === 15
+    && $record['acquisition']['operator_id'] === $backoffice['id']
+    && count($record['referents']) === 1 && $record['privacy']['acknowledged_at'] === null, 'Manual data and Core ids');
+try {
+    fvpCrmManualLead($db, $key, $sales, $manual);
+    throw new RuntimeException('Unexpected manual entry by the salesperson');
+} catch (DomainException) {}
+try {
+    fvpCrmManualLead($db, $key, $backoffice, array_replace($manual, ['agent'=>'11']));
+    throw new RuntimeException('Accepted a non-agent as referral agent');
+} catch (InvalidArgumentException) {}
+echo "Manual acquisition, contact validation, role and Core agent reference OK.\n";
+
+require __DIR__ . '/../backend/plugin-runtime.php';
+$fixtureRoot = sys_get_temp_dir() . '/fvp-plugins-' . bin2hex(random_bytes(6));
+mkdir($fixtureRoot, 0700);
+mkdir($fixtureRoot . '/private', 0700);
+mkdir($fixtureRoot . '/plugins', 0700);
+$sourceRoot = __DIR__ . '/../tps/plugins';
+foreach (['tps-tcrm', 'tps-smm'] as $name) {
+    $from = $sourceRoot . '/' . $name;
+    $to = $fixtureRoot . '/plugins/' . $name;
+    mkdir($to, 0700);
+    $files = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($from, FilesystemIterator::SKIP_DOTS)) as $file) {
+        $path = substr($file->getPathname(), strlen($from) + 1);
+        $parent = dirname($to . '/' . $path);
+        if (!is_dir($parent)) mkdir($parent, 0700, true);
+        copy($file->getPathname(), $to . '/' . $path);
+        $files[$path] = hash_file('sha256', $to . '/' . $path);
+    }
+    file_put_contents($to . '/.twc-files.json', json_encode(['files'=>$files], JSON_THROW_ON_ERROR));
+}
+$db->exec('CREATE TABLE fvp_crm_assignment LIKE twc_p_tps_tcrm_assignment');
+$db->exec('CREATE TABLE fvp_crm_history LIKE twc_p_tps_tcrm_history');
+$db->exec("INSERT INTO fvp_crm_assignment VALUES ('81c6da33-fd77-4f90-bd7a-8d28a7996731',12)");
+$db->exec("INSERT INTO fvp_crm_history (id,lead_id,actor_id,state,created_at)
+    VALUES (999,'81c6da33-fd77-4f90-bd7a-8d28a7996731',10,'qualificato',UTC_TIMESTAMP())");
+$runtime = new TwcRuntime($fixtureRoot . '/private', $fixtureRoot . '/plugins', $db, '0.1.4', []);
+workspaceCheck($runtime->discover()['tps-tcrm']['status'] === 'disabled', 'Technical plugin discovery');
+$runtime->activate('tps-tcrm');
+$runtime->activate('tps-smm');
+workspaceCheck($runtime->boot() === [] && isset($runtime->services['tps-tcrm.workspace'], $runtime->services['tps-smm.workspace']), 'Runtime services');
+workspaceCheck((int)$db->query('SELECT COUNT(*) FROM twc_p_tps_tcrm_history WHERE id=999')->fetchColumn() === 1, 'Legacy history copied');
+fvpCrmMigrate($db);
+workspaceCheck((int)$db->query('SELECT COUNT(*) FROM twc_p_tps_tcrm_history WHERE id=999')->fetchColumn() === 1, 'Migration replay');
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($fixtureRoot, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $file) {
+    if ($file->isDir()) rmdir($file->getPathname()); else unlink($file->getPathname());
+}
+rmdir($fixtureRoot);
+echo "Plugin discovery, activation, registration and legacy migration OK.\n";
