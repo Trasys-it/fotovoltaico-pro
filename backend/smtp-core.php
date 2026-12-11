@@ -50,11 +50,12 @@ function smtpSendText(array $cfg,string $to,string $subject,string $message):voi
 function smtpSafeError(Throwable $e):string{
  if($e instanceof InvalidArgumentException)return $e->getMessage()==='new password required'?'Inserisci una nuova password SMTP quando cambi server o username.':'Parametri SMTP non validi: verifica server, porta, credenziali e indirizzi email.';
  $message=$e->getMessage();
+ if($message==='smtp reply 550')return "errore SMTP 550 : L'indirizzo email non esiste, è scritto male o la casella è stata disattivata.";
  if(preg_match('/^smtp reply ([45][0-9]{2})$/D',$message,$match)){
   $reason=match($match[1]){
    '421','450','451','452'=>'Il server SMTP ha rifiutato temporaneamente l’invio',
    '535'=>'Il server SMTP ha rifiutato l’autenticazione',
-   '550','551','553'=>'Il server SMTP ha rifiutato l’indirizzo o l’invio per le proprie regole',
+   '551','553'=>'Il server SMTP ha rifiutato l’indirizzo o l’invio per le proprie regole',
    '552','554'=>'Il server SMTP ha rifiutato il messaggio',
    default=>'Il server SMTP ha rifiutato l’invio'
   };
