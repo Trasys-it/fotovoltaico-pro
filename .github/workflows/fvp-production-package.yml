@@ -287,7 +287,7 @@ jobs:
           printf 'Verified %s production URLs.\n' "${#pages[@]}"
 
   publish-homepage:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && github.event.head_commit.message == 'Publish final approved homepage image and caption'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && (github.event.head_commit.message == 'Publish final approved homepage image and caption' || github.event.head_commit.message == 'Publish Fotovoltaico Pro brand claims and official contact links')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -350,6 +350,10 @@ jobs:
           curl -fsS --max-time 30 --output "$backup/http" "https://fotovoltaicopro.it/?ui=$GITHUB_RUN_ID"
           grep -Fq 'fvp-home-20261208' "$backup/http"
           grep -Fq '/foto/fvp-hero-approvata-v2.webp' "$backup/http"
+          grep -Fq 'https://wa.me/393204715599' "$backup/http"
+          grep -Fq 'https://www.facebook.com/FotovoltaicoPRO.it/' "$backup/http"
+          grep -Fq 'Fotovoltaico Pro – Energia, Impresa, Futuro.' "$backup/http"
+          grep -Fq 'Trasforma il costo dell’energia in un’opportunità di crescita' "$backup/http"
           grep -Eq '<figcaption[^>]*>ENERGIA / IMPRESA / FUTURO</figcaption>' "$backup/http"
           for asset in foto/fvp-hero-approvata-v2.webp foto/fvp-hero-approvata-v2-480.webp foto/fvp-hero-approvata-v2-800.webp; do
             curl -fsS --max-time 30 --output "$backup/http-photo" "https://fotovoltaicopro.it/$asset"
