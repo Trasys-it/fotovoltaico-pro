@@ -75,9 +75,10 @@ function staffManage(PDO $pdo,string $dir,array $actor,array $technical):void{
   $url=invitationIssue($pdo,$id,$email,'https://'.$host.'/backend/');$pdo->commit();
  }catch(Throwable $ex){if($pdo->inTransaction())$pdo->rollBack();if($ex instanceof PDOException&&($ex->errorInfo[1]??0)==1062)staffNotice('Username già esistente','Scegli un altro username.',false);else staffNotice('Operazione non riuscita','Verifica i dati e usa un codice MFA non ancora utilizzato.',false);auditEvent($pdo,'staff_provision','failure');$back();}
  $delivery='failed';
- try{$cfg=smtpLoad($dir);if(!$cfg)throw new RuntimeException('smtp missing');smtpSendText($cfg,$email,'Attivazione account', "Invito personale valido 24 ore.\n".$url."\nNon inoltrare il messaggio.");$delivery='accepted';}catch(Throwable $ex){}
+ $deliveryError='';
+ try{$cfg=smtpLoad($dir);if(!$cfg)throw new RuntimeException('smtp missing');smtpSendText($cfg,$email,'Attivazione account', "Invito personale valido 24 ore.\n".$url."\nNon inoltrare il messaggio.");$delivery='accepted';}catch(Throwable $ex){$deliveryError=smtpSafeError($ex);}
  $q=$pdo->prepare("UPDATE twc_account_invites SET delivery=?,expires_at=IF(?='accepted',expires_at,UTC_TIMESTAMP()) WHERE account_id=? AND token_hash=?");$q->execute([$delivery,$delivery,$id,hash('sha256',substr($url,-64))]);
- $_SESSION['staff_notice']=$delivery==='accepted'?'Invito accettato dal server SMTP.':'Account registrato, invio non riuscito. Puoi reinviare l’invito.';
+ $_SESSION['staff_notice']=$delivery==='accepted'?'Invito accettato dal server SMTP.':'L’account resta registrato. '.$deliveryError.' Puoi reinviare l’invito.';
  staffNotice($act==='staff_create'?($delivery==='accepted'?'Utente creato, invito inviato':'Utente creato, invio invito non riuscito'):($delivery==='accepted'?'Invito inviato':'Invio invito non riuscito'),$_SESSION['staff_notice'],$delivery==='accepted');
  auditEvent($pdo,'staff_provision',$delivery==='accepted'?'success':'failure');$back();
 }
