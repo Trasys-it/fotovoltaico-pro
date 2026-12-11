@@ -49,7 +49,7 @@ jobs:
           FTP_PRODUCTION_USERNAME: ${{ secrets.FTP_PRODUCTION_USERNAME }}
           FTP_PRODUCTION_PASSWORD: ${{ secrets.FTP_PRODUCTION_PASSWORD }}
           FTP_PRODUCTION_INBOX_PASSWORD: ${{ secrets.FTP_PRODUCTION_INBOX_PASSWORD }}
-          NOTIFICATION_RELEASE: ${{ github.event.head_commit.message == 'Publish Trasys CRM lead notifications' }}
+          NOTIFICATION_RELEASE: ${{ (github.event.head_commit.message == 'Publish Trasys CRM lead notifications' || github.event.head_commit.message == 'Publish staff invitation SMTP diagnostics') }}
         run: |
           set -euo pipefail
           test "$FTP_SERVER" = ns800.seeoux.com
@@ -356,7 +356,7 @@ jobs:
           echo "Homepage and all three versioned photographs verified over HTTPS."
 
   publish-lead-capture:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && (github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production' || github.event.head_commit.message == 'Publish Fotovoltaico Pro social campaign attribution' || github.event.head_commit.message == 'Publish Fotovoltaico Pro CRM and SMM workspaces' || github.event.head_commit.message == 'Publish Fotovoltaico Pro lead funnels' || github.event.head_commit.message == 'Register TPS CRM and SMM plugins in production' || github.event.head_commit.message == 'Publish Trasys CRM lead notifications')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/fvp-twc-cutover' && github.run_attempt == 1 && (github.event.head_commit.message == 'Publish TPS Lead Capture to Fotovoltaico Pro production' || github.event.head_commit.message == 'Publish Fotovoltaico Pro social campaign attribution' || github.event.head_commit.message == 'Publish Fotovoltaico Pro CRM and SMM workspaces' || github.event.head_commit.message == 'Publish Fotovoltaico Pro lead funnels' || github.event.head_commit.message == 'Register TPS CRM and SMM plugins in production' || github.event.head_commit.message == 'Publish Trasys CRM lead notifications' || github.event.head_commit.message == 'Publish staff invitation SMTP diagnostics')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -384,5 +384,7 @@ jobs:
             options+=(--plugin-catalog)
           elif [[ "$(git log -1 --format=%s)" == 'Publish Trasys CRM lead notifications' ]]; then
             options+=(--notifications)
+          elif [[ "$(git log -1 --format=%s)" == 'Publish staff invitation SMTP diagnostics' ]]; then
+            options+=(--staff-smtp)
           fi
           python3 scripts/publish-lead-capture.py "$RUNNER_TEMP/lead-public" "${options[@]}"
