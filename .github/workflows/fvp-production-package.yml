@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/fvp-production-package.yml'
       - 'scripts/publish-lead-capture.py'
+      - 'backend/smtp-core.php'
+      - 'backend/staff-management.php'
       - 'src/**'
       - 'public/**'
       - 'fcc-runtime/**'
